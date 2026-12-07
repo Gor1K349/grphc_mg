@@ -1,5 +1,6 @@
 local Schema=require(script.Parent.Schema)
 local Presets=require(script.Parent.Presets)
+local ShadowProbe=require(script.Parent.ShadowProbe)
 local UI={}; UI.__index=UI
 local colors={bg=Color3.fromRGB(16,19,27),panel=Color3.fromRGB(24,29,40),field=Color3.fromRGB(34,41,55),text=Color3.fromRGB(230,236,247),muted=Color3.fromRGB(151,166,190),accent=Color3.fromRGB(119,185,218)}
 local function make(class,props,parent)
@@ -20,7 +21,7 @@ function UI.new(app)
  round(self.window,14); make('UIStroke',{Color=Color3.fromRGB(64,85,107),Thickness=1,Transparency=0.2},self.window)
  make('UIGradient',{Color=ColorSequence.new(colors.panel,colors.bg),Rotation=35},self.window)
  self.top=make('Frame',{Size=UDim2.new(1,0,0,58),BackgroundColor3=colors.panel,BackgroundTransparency=0.1,Active=true},self.window)
- local title=label(self.top,'VISUAL STUDIO 1.1  /  VXNQR',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
+ local title=label(self.top,'VISUAL STUDIO 1.1.1  /  VXNQR',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
  local actions={{'—',function() self:toggleMinimize() end},{'□',function() self:toggleMaximize() end},{'×',function() self.app:quit() end}}
  for i,a in ipairs(actions) do
   local button=self:button(self.top,a[1],a[2],false)
@@ -145,7 +146,7 @@ function UI:clearPage()
  self.slider=nil; self.sliderFinish=nil
  for _,c in ipairs(self.pageConnections) do c:Disconnect() end; self.pageConnections={}
  for _,child in ipairs(self.body:GetChildren()) do if child:IsA('GuiObject') then child:Destroy() end end
- self.rows={}; self.body.CanvasPosition=Vector2.new(0,0)
+ self.rows={}
 end
 function UI:text(text,size)
  local l=label(self.body,text,size); l.AutomaticSize=Enum.AutomaticSize.Y; l.Size=UDim2.new(1,-4,0,24); l.TextColor3=size and colors.text or colors.muted; return l
@@ -166,13 +167,20 @@ function UI:row(group,f)
   self:status(f.label..' · применено'); return true
  end
  if f.kind=='boolean' then
-  local button=self:button(card,value and 'ВКЛ' or 'ВЫКЛ',function() local v=not self.app.current[group][f.key]; if set(v) then self:show(self.tab) end end,true)
+  local button
+  button=self:button(card,value and 'ВКЛ' or 'ВЫКЛ',function()
+   local nextValue=not self.app.current[group][f.key]
+   if set(nextValue) then
+    button.Text=nextValue and 'ВКЛ' or 'ВЫКЛ'
+    button.TextColor3=nextValue and colors.accent or colors.muted
+   end
+  end,true)
   button.Position=UDim2.new(1,-94,0,29); button.Size=UDim2.fromOffset(80,28)
   button.TextColor3=value and colors.accent or colors.muted
  elseif f.kind=='enum' then
   local button
   button=self:button(card,tostring(value)..'  ▾',function()
-   self:dropdown(button,f.options,self.app.current[group][f.key],function(option) if set(option) then self:show(self.tab) end end)
+   self:dropdown(button,f.options,self.app.current[group][f.key],function(option) if set(option) then button.Text=tostring(option)..'  ▾' end end)
   end,true)
   button.Position=UDim2.fromOffset(12,31); button.Size=UDim2.new(1,-24,0,28)
  elseif f.kind=='number' then
@@ -282,7 +290,15 @@ function UI:skyLibrary()
 end
 function UI:show(tab)
  if self.app.dead then return end
+ local pageKey=tab=='search' and ('search/'..self.search) or tab
+ local position=self.body.CanvasPosition or Vector2.new(0,0)
+ local keep=self.pageKey==pageKey and position.Y>0
+ -- Keep the scroll range valid while replacing the rows of the same page.
+ self.body.CanvasSize=keep and UDim2.fromOffset(0,position.Y+self.body.AbsoluteSize.Y) or UDim2.new()
  self:clearPage()
+ self.body.CanvasPosition=keep and position or Vector2.new(0,0)
+ self.releaseCanvas=keep
+ self.pageKey=pageKey
  if tab~='search' then self.tab=tab end
  for key,button in pairs(self.tabs) do button.TextColor3=key==self.tab and colors.accent or colors.muted end
  if tab=='search' then
@@ -314,6 +330,16 @@ function UI:show(tab)
  elseif tab=='custom' then self:custom()
  elseif tab=='sky' then self:skyLibrary()
  elseif Schema.groups[tab] then
+  if tab=='shadows' then
+   self:button(self.body,'Проверить тень лампы · A/B',function()
+    if self.closeProbe then self.closeProbe() end
+    self.closeProbe=ShadowProbe.open(self.gui,self.app.scene.folder,function()
+     self.closeProbe=nil
+     self.window.Visible=not self.hidden
+    end)
+    self.window.Visible=false
+   end,true)
+  end
   self:category(tab)
   if tab=='weather' then self:category('weather2'); self:category('weather3') end
   if tab=='post' then self:category('rays') end
@@ -351,6 +377,7 @@ function UI:createDecor()
  for i=1,12 do local f=make('Frame',{Size=UDim2.fromOffset(3,12+i%4*5),BackgroundColor3=colors.accent,BackgroundTransparency=0.82,BorderSizePixel=0,Visible=false},self.decor); round(f,5); self.drops[i]=f end
 end
 function UI:step(dt)
+ if self.releaseCanvas then self.releaseCanvas=false; self.body.CanvasSize=UDim2.new() end
  self.decorClock=(self.decorClock or 0)+dt
  local c=self.app.current; local active=self.app.enabled
  for _,f in ipairs(self.vignette) do f.Visible=active and c.post.Vignette; f.BackgroundTransparency=1-c.post.VignetteIntensity end
@@ -365,6 +392,7 @@ function UI:step(dt)
  end
 end
 function UI:destroy()
+ if self.closeProbe then self.closeProbe() end
  self:clearPage(); for _,c in ipairs(self.connections) do c:Disconnect() end; self.connections={}; self.gui:Destroy()
 end
 return UI

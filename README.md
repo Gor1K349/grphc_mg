@@ -5,7 +5,7 @@
 ## Запуск одной строкой
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/grphc_mg/main/dist/VisualEnhancementStudio.luau?v=1.1.0"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/grphc_mg/main/dist/VisualEnhancementStudio.luau?v=1.1.1"))()
 ```
 
 Строка предназначена для среды с `loadstring` и `game:HttpGet`. В Roblox Studio эти функции для запуска редактора не нужны: вставь **весь** `dist/VisualEnhancementStudio.luau` в `LocalScript` внутри `StarterPlayer → StarterPlayerScripts`, затем нажми Play. Для модульной разработки есть `default.project.json` (Rojo).
@@ -83,3 +83,9 @@ python tools/test.py
 | `dist/VisualEnhancementStudio.luau` | Единый скрипт для клиента |
 | `assets/skies/` | 9 наборов сгенерированного неба и шаблоны Asset ID |
 | `tests/` | Детерминированные тесты с имитацией API Roblox |
+
+### Проверка тени от лампы (1.1.1)
+
+В разделе «Тени» нажми «Проверить тень лампы · A/B», глядя на свободное пространство. Тест закрепляет перед камерой матовый экран, заслонку и боковой PointLight. Щёлкни «Тень» и сравни силуэт справа от заслонки. Затем переключи «Лампа» и сравни яркость самого экрана. Скопируй строку ShadowProbe и добавь два наблюдения. «Закрыть тест» убирает стенд и возвращает окно.
+
+Для отдельного запуска в своём проекте вставь содержимое dist/ShadowProbe.client.luau в LocalScript под StarterPlayerScripts и запусти Play. Для чистого сравнения запускай отдельно от редактора. Значение quality отражает выбранный режим клиента, а при Automatic фактический уровень неизвестен.

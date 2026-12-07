@@ -194,3 +194,54 @@ check(app4.current.timeline.Enabled and app4.current.dynamics.Enabled,'saved dyn
 check(strongLamp.Brightness==130 and strongLamp.Range==120,'strong native sources are multiplied without default dimming or range loss')
 clockSpy:Disconnect(); app4:quit(); check(strongLamp.Brightness==100,'strong source restores original intensity')
 print('PASS Original isolation with previously enabled cycles; '..checks..' total assertions')
+
+local app5=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+local ui=app5.ui
+local function control(parent,caption)
+ for _,item in ipairs(parent:GetDescendants()) do
+  if item:IsA('TextButton') and item.Text==caption then return item end
+ end
+ error('Missing control '..caption)
+end
+ui:show('lights')
+ui.body.CanvasPosition=Vector2.new(0,412)
+local toggle=control(ui.body,'ВЫКЛ')
+toggle.Activated:Fire()
+check(toggle.Parent and toggle.Text=='ВКЛ' and ui.body.CanvasPosition.Y==412,'toggle edits existing row at scroll offset')
+ui:show('lights')
+check(ui.body.CanvasPosition.Y==412,'same page refresh retains position')
+ui:show('shadows')
+check(ui.body.CanvasPosition.Y==0,'navigation starts at top')
+ui.find.Text='Enabled'
+local searchToggle=control(ui.body,'ВКЛ')
+searchToggle.Activated:Fire()
+check(searchToggle.Parent and ui.pageKey=='search/Enabled','search edit keeps search results')
+ui:show('shadows')
+workspace=MOCK.services.Workspace
+CFrame={new=function(x,y,z)
+ return setmetatable({Position=Vector3.new(x,y,z)}, {__mul=function(a,b) return {Position=a.Position+b.Position} end})
+end}
+control(ui.body,'Проверить тень лампы · A/B').Activated:Fire()
+local probe=app5.scene.folder:FindFirstChild('VES_ShadowProbe')
+check(probe and not ui.window.Visible,'fixture opens from shadows')
+local testLamp=probe:FindFirstChild('Лампа'):FindFirstChildOfClass('PointLight')
+check(testLamp.Shadows and not app5.scene.lightIndex[testLamp],'editor does not override probe')
+local global=MOCK.lighting.GlobalShadows
+control(ui.gui,'Тень · ВКЛ').Activated:Fire()
+check(not testLamp.Shadows and testLamp.Enabled and MOCK.lighting.GlobalShadows==global,'A/B changes only shadow flag')
+control(ui.gui,'Лампа · ВКЛ').Activated:Fire()
+check(not testLamp.Enabled,'lamp brightness control comparison')
+local field=ui.gui:FindFirstChild('ShadowProbeControls'):FindFirstChildOfClass('TextBox')
+check(field.Text:find('light:on/shadow:on > light:on/shadow:off > light:off/shadow:off',1,true),'report records A/B history')
+control(ui.gui,'Закрыть тест').Activated:Fire()
+check(not probe.Parent and ui.window.Visible and not ui.closeProbe,'closing cleans fixture and restores UI')
+app5:edit('fog','Enabled',true)
+app5:edit('fog','DistanceEnabled',true)
+check(#app5.spatial.fog==0 and app5.scene.fogManaged,'distance haze clears all ground sprites')
+app5:edit('fog','LayerGround',true)
+check(#app5.spatial.fog>0 and app5.scene.fogManaged,'explicit stacking enables both layers')
+app5:edit('fog','LayerGround',false)
+app5:edit('fog','DistanceEnabled',false)
+check(#app5.spatial.fog>0 and not app5.scene.fogManaged,'return to saved ground layer')
+app5:quit()
+print('PASS scroll, search and shadow probe; '..checks..' total assertions')

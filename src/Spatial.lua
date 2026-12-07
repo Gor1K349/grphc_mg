@@ -29,9 +29,10 @@ function Spatial:apply(config)
  local old=self.config; self.config=config; self.active=true
  local f=config.fog; local total=config.performance.ParticleBudget; local active=0
  for _,id in ipairs({'weather','weather2','weather3'}) do if config[id].Enabled then active=active+1 end end
- local fogBudget=f.Enabled and total*(active>0 and 0.6 or 1) or 0
+ local ground=f.Enabled and (not f.DistanceEnabled or f.LayerGround)
+ local fogBudget=ground and total*(active>0 and 0.6 or 1) or 0
  self.fogBudget=fogBudget; self.weatherBudget=total-fogBudget
- local count=f.Enabled and f.Cells or 0
+ local count=ground and f.Cells or 0
  while #self.fog>count do self.fog[#self.fog].p:Destroy(); table.remove(self.fog) end
  while #self.fog<count do local p=part(self.folder,'GroundMist',Vector3.new(12,1,12)); self.fog[#self.fog+1]={p=p,e=emitter(p),valid=false} end
  for i,cell in ipairs(self.fog) do
@@ -40,7 +41,7 @@ function Spatial:apply(config)
   e.Size=NumberSequence.new({NumberSequenceKeypoint.new(0,f.CloudSize*0.5),NumberSequenceKeypoint.new(0.5,f.CloudSize),NumberSequenceKeypoint.new(1,f.CloudSize*1.2)})
   e.Squash=NumberSequence.new(2); e.Speed=NumberRange.new(0)
   local angle=math.rad(f.Direction); e.Acceleration=Vector3.new(math.cos(angle)*f.Speed*0.1,0,math.sin(angle)*f.Speed*0.1)
-  e.Rotation=NumberRange.new(0,360); e.RotSpeed=NumberRange.new(-2,2); e.Rate=count>0 and fogBudget/(count*f.Softness*2) or 0
+  e.Rotation=NumberRange.new(0,360); e.RotSpeed=NumberRange.new(-2,2); e.Rate=math.min(fogBudget/count,6)/(f.Softness*2)
   cell.p.Size=Vector3.new(math.max(4,f.CloudSize*0.5),f.Thickness/f.Layers,math.max(4,f.CloudSize*0.5)); cell.layer=layer
   if not old or old.fog.Distribution~=f.Distribution or old.fog.Seed~=f.Seed then e:Clear(); cell.valid=false; e.Enabled=false end
  end
@@ -110,7 +111,8 @@ function Spatial:step(dt)
    local patch=random(math.floor(x/grid)*17+math.floor(z/grid)*47+f.Seed)
    valid=surface and not ceiling and math.abs(hit.Position.Y-center.Y)<120 and patch>=f.Patchiness*0.3
    local opacity=f.Density*(0.45-f.Irregularity*0.2+patch*f.Irregularity*0.4)*(cell.layer==0 and 1 or f.UpperIntensity)
-   cell.e.Transparency=alpha(math.clamp(opacity,0,0.9))
+   local distanceFade=math.clamp((position-center).Magnitude/math.max(8,f.CloudSize),0,1)
+   cell.e.Transparency=alpha(math.clamp(opacity*distanceFade*0.45,0,0.4))
   end
   if valid then
    if not cell.valid or (cell.p.Position-position).Magnitude>grid then cell.e:Clear() end

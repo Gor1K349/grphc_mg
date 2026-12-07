@@ -33,7 +33,8 @@ function D.report(app)
    end
   end
  else add('Небо','настройка выключена; используется небо игры') end
- add('Fog',spatial.fog.Enabled and ('частицы · '..spatial.fog.Distribution..' · ячеек '..#app.spatial.fog) or 'приземный выключен')
+ add('Дистанционный Fog',scene.fogManaged and 'включён' or 'выключен')
+ add('Приземный слой',#app.spatial.fog>0 and ('частицы · '..spatial.fog.Distribution..' · ячеек '..#app.spatial.fog) or 'приземный выключен')
  add('Осадки под камерой',app.spatial.outdoors and 'открытое пространство' or 'крыша / ещё не проверено')
  local layers=0; for _ in pairs(app.spatial.weatherLayers) do layers=layers+1 end
  add('Погодные слои',layers..' / 3'); add('Частицы',app.spatial.estimated..' · оценка установившегося Rate × Lifetime')

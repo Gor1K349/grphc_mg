@@ -231,7 +231,7 @@ function Scene:apply(c,category)
  if wants('atmosphere') or wants('fog') then
   self.fogManaged=c.fog.DistanceEnabled
   local v=c.atmosphere
-  self:release('fog')
+  if not c.fog.DistanceEnabled then self:release('fog') end
   if c.fog.DistanceEnabled then
    self:release('atmosphere')
    for _,o in ipairs(L:GetChildren()) do if o:IsA('Atmosphere') then self:detach('fog',o) end end
