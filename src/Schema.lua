@@ -1,0 +1,158 @@
+-- Declarative editor and import contract. Deliberately uses ordinary client APIs only.
+local S = {version = 1, groups = {}, order = {}}
+local function group(id, title, note)
+ local g = {id=id, title=title, note=note or '', fields={}}
+ S.groups[id]=g; table.insert(S.order,id); return g
+end
+local function field(g,key,label,kind,default,a,b,step,note)
+ local f={key=key,label=label,kind=kind,default=default,min=a,max=b,step=step,note=note}
+ table.insert(g.fields,f); return f
+end
+local function n(g,k,l,d,a,b,s,note) return field(g,k,l,'number',d,a,b,s or 0.01,note) end
+local function b(g,k,l,d,note) return field(g,k,l,'boolean',d,nil,nil,nil,note) end
+local function c(g,k,l,d) return field(g,k,l,'color',d) end
+local function t(g,k,l,d) return field(g,k,l,'string',d or '') end
+local function e(g,k,l,d,options) local f=field(g,k,l,'enum',d); f.options=options end
+local g=group('lighting','Глобальное освещение','Солнце и луна связаны со временем и широтой. LightingStyle и PrioritizeLightingQuality задаются в Studio → Lighting, не из LocalScript.')
+b(g,'Enabled','Управлять освещением',true)
+n(g,'ClockTime','Время суток (часы)',6,0,23.983333,1/60)
+b(g,'LockTime','Фиксировать время',false,'Явно удерживает только ClockTime. Может конфликтовать с игровым циклом суток.')
+n(g,'Brightness','Яркость',2.2,0,10); n(g,'ExposureCompensation','Экспозиция',0.05,-3,3)
+c(g,'Ambient','Свет в тени',{80,91,109}); c(g,'OutdoorAmbient','Наружный свет',{136,148,160})
+c(g,'ColorShift_Top','Оттенок солнечного света',{255,224,177}); c(g,'ColorShift_Bottom','Нижний оттенок',{0,0,0})
+n(g,'EnvironmentDiffuseScale','Рассеянный свет',0.8,0,1); n(g,'EnvironmentSpecularScale','Отражённый свет',1,0,1)
+n(g,'GeographicLatitude','Географическая широта',35,-90,90)
+n(g,'Temperature','Температура света, K',6500,2000,12000,100,'Аппроксимация через ColorShift_Top, не спектральное освещение.')
+for _,class in ipairs({'PointLight','SpotLight','SurfaceLight'}) do
+ g=group(class,class,'Множители считаются от исходного значения. Цвет и расположение сохранены, пока переопределение цвета выключено.')
+ b(g,'Enabled','Обрабатывать категорию',false); n(g,'Brightness','Множитель яркости',1,0,5)
+ n(g,'Range','Множитель радиуса',1,0.1,3); b(g,'Shadows','Тени',true)
+ b(g,'OverrideColor','Заменять цвет',false); c(g,'Color','Цвет света',{255,235,205})
+ n(g,'Temperature','Температура, K',6500,2000,12000,100)
+ if class~='PointLight' then n(g,'Angle','Угол',90,1,180,1) end
+end
+g=group('lightGlobal','Общие множители света','Применяются к категориям, у которых включена обработка.')
+n(g,'Brightness','Общая интенсивность',1,0,3); n(g,'Range','Общий радиус',1,0.1,2)
+g=group('shadows','Тени','Качество и расстояние теней определяет движок. CastShadow требует обработки объектов; включай категории при необходимости.')
+b(g,'Enabled','Управлять глобальными тенями',true); b(g,'GlobalShadows','Солнечные тени',true)
+n(g,'ShadowSoftness','Мягкость',0.4,0,1)
+b(g,'Artificial','Включать тени всех искусственных источников',false)
+b(g,'Characters','Включать CastShadow персонажей',false); b(g,'Environment','Включать CastShadow окружения',false)
+g=group('atmosphere','Атмосфера','Atmosphere и классический Fog не складываются как независимые объёмы. При включении дистанционного тумана Atmosphere временно отсоединяется.')
+b(g,'Enabled','Настраивать атмосферу',true); n(g,'Density','Плотность',0.27,0,1)
+n(g,'Offset','Смещение',0.1,-1,1); c(g,'Color','Цвет атмосферы',{199,218,230})
+c(g,'Decay','Рассеивание',{112,132,157}); n(g,'Glare','Ореол солнца',0.15,0,10); n(g,'Haze','Дымка',1.2,0,10)
+g=group('fog','Пространственный туман · имитация','Мягкие частицы над поверхностями с лучами вниз и проверкой крыши. Это не объёмное освещение; в сложных зданиях возможны ошибки.')
+b(g,'Enabled','Приземный туман',false); b(g,'DistanceEnabled','Дистанционный Fog',false)
+n(g,'FogStart','Начало дистанционного тумана',100,0,5000,10); n(g,'FogEnd','Конец дистанционного тумана',1800,50,10000,10)
+c(g,'Color','Цвет тумана',{231,240,244}); n(g,'Density','Интенсивность',0.28,0,1)
+n(g,'Height','Высота над поверхностью',2,0,20,0.5); n(g,'Thickness','Толщина слоя',5,1,25,0.5)
+n(g,'Radius','Радиус',120,20,300,5); n(g,'CloudSize','Размер облаков',26,4,60,1)
+n(g,'Irregularity','Неоднородность',0.5,0,1); n(g,'Softness','Плавность появления, с',2,0.2,5)
+n(g,'Speed','Скорость движения',1.5,0,12); n(g,'Direction','Направление',40,0,360,1)
+n(g,'Layers','Количество слоёв',2,1,4,1); n(g,'UpperIntensity','Интенсивность верхних слоёв',0.5,0,1)
+n(g,'Cells','Облака тумана (бюджет)',32,4,80,1)
+g=group('sky','Небо','Девять независимых рецептов неба. Фотографические текстуры требуют шести загруженных Roblox Asset ID; без них используется встроенное небо Roblox.')
+b(g,'Enabled','Настраивать небо',false); b(g,'CelestialBodiesShown','Небесные тела',true)
+b(g,'Sun','Показывать солнце',true); b(g,'Moon','Показывать луну',true)
+n(g,'SunAngularSize','Размер солнца',11,0,60,0.5); n(g,'MoonAngularSize','Размер луны',11,0,60,0.5)
+n(g,'StarCount','Количество звёзд',1500,0,5000,100); n(g,'Yaw','Поворот неба',0,0,360,1)
+t(g,'SunTextureId','Текстура солнца'); t(g,'MoonTextureId','Текстура луны')
+for _,face in ipairs({'Bk','Dn','Ft','Lf','Rt','Up'}) do t(g,'Skybox'..face,'Skybox'..face..' · Asset ID') end
+g=group('clouds','Облака','Нативные облака Terrain. Их скорость и направление используют Workspace.GlobalWind; редактор его не меняет, поскольку он влияет на физику.')
+b(g,'Enabled','Настраивать облака',true); b(g,'Visible','Показывать облака',true)
+n(g,'Cover','Облачность',0.45,0,1); n(g,'Density','Плотность',0.55,0,1); c(g,'Color','Цвет облаков',{225,229,231})
+g=group('grading','Цветокоррекция','Температура — RGB-аппроксимация. Раздельные кривые теней/средних тонов/светов и LUT недоступны через эти API.')
+b(g,'Enabled','Цветокоррекция',true); n(g,'Intensity','Смешивание',1,0,1)
+n(g,'Brightness','Яркость',0,-0.5,0.5); n(g,'Contrast','Контраст',0.08,-0.5,0.8)
+n(g,'Saturation','Насыщенность',0.03,-1,1); c(g,'TintColor','Оттенок',{255,250,241})
+n(g,'Temperature','Температура, K',6500,2000,12000,100)
+b(g,'Tonemapping','Переопределять тональное отображение',false); e(g,'TonemapperPreset','Тональное отображение','Default',{'Default','Retro'})
+g=group('post','Постобработка','Виньетка, зерно и экранные капли — декоративные UI-имитации. SunRays — экранный эффект, не объёмные лучи.')
+b(g,'Bloom','Bloom',true); n(g,'BloomIntensity','Свечение',0.18,0,3); n(g,'BloomSize','Размер свечения',24,0,56,1); n(g,'BloomThreshold','Порог',1.3,0,5)
+b(g,'SunRays','Солнечные лучи',true); n(g,'SunIntensity','Интенсивность лучей',0.06,0,1); n(g,'SunSpread','Распространение лучей',0.75,0,1)
+b(g,'DOF','Глубина резкости',false); n(g,'FocusDistance','Дистанция фокуса',80,0,500,1); n(g,'InFocusRadius','Радиус фокуса',60,0,500,1)
+n(g,'NearIntensity','Ближнее размытие',0,0,1); n(g,'FarIntensity','Дальнее размытие',0.12,0,1)
+b(g,'Blur','Общее размытие',false); n(g,'BlurSize','Размер размытия',2,0,56,1)
+b(g,'Vignette','Виньетка · имитация',false); n(g,'VignetteIntensity','Сила виньетки',0.2,0,0.8)
+b(g,'Grain','Зерно · имитация',false); n(g,'GrainIntensity','Интенсивность зерна',0.08,0,0.3)
+g=group('reflection','Отражения','Reflectance — отражение окружения; это не SSR, трассировка лучей или динамическое зеркало. Не заменяет PBR-карты.')
+b(g,'Enabled','Обрабатывать материалы',false); n(g,'Reflectance','Reflectance',0.12,0,0.7)
+b(g,'Metal','Металл',true); b(g,'Stone','Камень',false); b(g,'Gloss','Глянец / мокрые поверхности',false)
+g=group('water','Вода','Только нативная вода Terrain. Вода, построенная игрой из MeshPart, этим модулем не меняется.')
+b(g,'Enabled','Настраивать воду',false); c(g,'WaterColor','Цвет воды',{63,105,125})
+n(g,'WaterTransparency','Прозрачность',0.35,0,1); n(g,'WaterReflectance','Отражения',0.65,0,1)
+n(g,'WaterWaveSize','Размер волн',0.18,0,1); n(g,'WaterWaveSpeed','Скорость волн',12,0,100,1)
+g=group('weather','Погода · декоративные частицы','Дождь, снег, пыль, листья и светлячки вокруг камеры. Проверка крыши приближённая. Листья/дождь используют простые встроенные текстуры; можно импортировать свои.')
+b(g,'Enabled','Погода',false); e(g,'Mode','Тип','Rain',{'Rain','Snow','LightSnow','Dust','Leaves','Fireflies','Mist'})
+n(g,'Intensity','Интенсивность',0.6,0,1); n(g,'Size','Размер',0.25,0.05,4)
+n(g,'Rate','Частицы в секунду',160,0,500,1); n(g,'Speed','Скорость',24,0,80,1)
+n(g,'Direction','Направление',0,0,360,1); n(g,'Wind','Ветер частиц',2,0,30)
+c(g,'Color','Цвет частиц',{223,233,245}); n(g,'Opacity','Непрозрачность',0.45,0,1)
+n(g,'Radius','Радиус',40,10,100,1); b(g,'ScreenDrops','Капли на экране · имитация',false)
+b(g,'Lightning','Вспышки молний · имитация',false); n(g,'LightningInterval','Интервал молний, с',12,4,60,1)
+t(g,'Texture','Своя текстура · Asset ID')
+g=group('environment','Материалы и окружение','Влажность и иней — аппроксимация цвета/Reflectance по выбранным материалам, не замена текстур. PBR требует карт и авторинга SurfaceAppearance; редактор не генерирует детализацию.')
+b(g,'Enabled','Визуальная обработка окружения',false); b(g,'Vegetation','Тонировать растительность',false)
+c(g,'VegetationColor','Оттенок растительности',{111,145,91}); n(g,'VegetationBlend','Смешивание зелени',0.12,0,0.5)
+b(g,'Frost','Иней · имитация',false); n(g,'FrostBlend','Смешивание инея',0.16,0,0.5)
+g=group('performance','Производительность','Профили меняют бюджет декоративных эффектов только по твоему выбору. Настройки Windows и качество графики Roblox не изменяются.')
+e(g,'Profile','Профиль','Ultra',{'Maximum Visual Quality','Ultra','High','Balanced','Performance','Custom'})
+n(g,'ParticleBudget','Максимум активных частиц (оценка)',1400,100,4000,50)
+n(g,'UpdateHz','Обновление пространственных эффектов, Гц',8,2,20,1)
+n(g,'WorldBatch','Объекты на проход',120,20,500,10)
+g=group('settings','Настройки','RightShift — показать/скрыть. Скрытие сохраняет эффекты; Original временно отключает их; выход восстанавливает изменённые свойства и удаляет редактор.')
+b(g,'Smooth','Плавные переходы',true); n(g,'Transition','Длительность перехода, с',0.65,0,4)
+b(g,'ReplacePost','Временно отключать постэффекты игры',true)
+t(g,'Hotkey','Клавиша интерфейса','RightShift'); b(g,'FileStorage','Сохранять JSON через файловое API, если доступно',true)
+function S.defaults()
+ local out={}
+ for _,id in ipairs(S.order) do out[id]={}; for _,f in ipairs(S.groups[id].fields) do
+  local d=f.default; out[id][f.key]=type(d)=='table' and {d[1],d[2],d[3]} or d
+ end end
+ return out
+end
+function S.clone(v)
+ if type(v)~='table' then return v end
+ local o={}; for k,x in pairs(v) do o[k]=S.clone(x) end; return o
+end
+local function finite(v) return type(v)=='number' and v==v and v~=math.huge and v~=-math.huge end
+function S.asset(v)
+ if v=='' then return '' end
+ if v:match('^%d+$') then return 'rbxassetid://'..v end
+ if v:match('^rbxassetid://%d+$') or v:match('^rbxasset://[%w_/%.-]+$') then return v end
+ return nil
+end
+function S.validate(input)
+ if type(input)~='table' then return nil,'Ожидался объект настроек' end
+ local out=S.defaults()
+ for id,values in pairs(input) do
+  local g=S.groups[id]; if not g or type(values)~='table' then return nil,'Неизвестный раздел: '..tostring(id) end
+  local known={}; for _,f in ipairs(g.fields) do known[f.key]=f end
+  for key,v in pairs(values) do
+   local f=known[key]; if not f then return nil,'Неизвестное поле: '..id..'.'..tostring(key) end
+   local valid=false
+   if f.kind=='number' then
+    valid=finite(v) and v>=f.min and v<=f.max
+    if valid and f.step==1 then valid=v%1==0 end
+   elseif f.kind=='boolean' then valid=type(v)=='boolean'
+   elseif f.kind=='string' then
+    valid=type(v)=='string' and #v<=256
+    if valid and (key:match('^Skybox') or key:match('Texture') or key=='Texture') then valid=S.asset(v)~=nil end
+    if valid and key=='Hotkey' then
+     valid=v:match('^[A-Za-z][A-Za-z0-9]*$')~=nil and v~='Unknown'
+     if valid then local ok,keycode=pcall(function() return Enum.KeyCode[v] end); valid=ok and keycode~=nil end
+    end
+   elseif f.kind=='enum' then for _,x in ipairs(f.options) do if v==x then valid=true end end
+   elseif f.kind=='color' then
+    valid=type(v)=='table' and #v==3
+    if valid then for k,x in pairs(v) do if type(k)~='number' or k<1 or k>3 or not finite(x) or x<0 or x>255 or x%1~=0 then valid=false end end end
+   end
+   if not valid then return nil,'Недопустимое значение: '..id..'.'..key end
+   out[id][key]=S.clone(v)
+  end
+ end
+ if out.fog.FogEnd<=out.fog.FogStart then return nil,'FogEnd должен быть больше FogStart' end
+ return out
+end
+return S

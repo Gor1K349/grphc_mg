@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "Cinematic Realism",
+  "description": "Generated sky: publish the six JPG faces to Roblox and insert their image Asset IDs.",
+  "config": {
+    "sky": {
+      "Enabled": true,
+      "Sun": true,
+      "Moon": true,
+      "StarCount": 0,
+      "SkyboxFt": "",
+      "SkyboxBk": "",
+      "SkyboxRt": "",
+      "SkyboxLf": "",
+      "SkyboxUp": "",
+      "SkyboxDn": ""
+    }
+  }
+}

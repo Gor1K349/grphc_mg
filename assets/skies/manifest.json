@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "faceSize": 512,
+  "publication": "pending Roblox Asset IDs",
+  "skies": [
+    {
+      "name": "Nostalgic Twilight",
+      "directory": "Nostalgic_Twilight",
+      "sourceWidth": 1774,
+      "sourceHeight": 887,
+      "faceSize": 512,
+      "maxRawEdgeError": 0,
+      "assetIds": {
+        "SkyboxFt": "",
+        "SkyboxBk": "",
+        "SkyboxRt": "",
+        "SkyboxLf": "",
+        "SkyboxUp": "",
+        "SkyboxDn": ""
+      }
+    },
+    {
+      "name": "Melancholic Blue",
+      "directory": "Melancholic_Blue",
+      "sourceWidth": 1774,
+      "sourceHeight": 887,
+      "faceSize": 512,
+      "maxRawEdgeError": 0,
+      "assetIds": {
+        "SkyboxFt": "",
+        "SkyboxBk": "",
+        "SkyboxRt": "",
+        "SkyboxLf": "",
+        "SkyboxUp": "",
+        "SkyboxDn": ""
+      }
+    },
+    {
+      "name": "Blue Hour",
+      "directory": "Blue_Hour",
+      "sourceWidth": 1774,
+      "sourceHeight": 887,
+      "faceSize": 512,
+      "maxRawEdgeError": 0,
+      "assetIds": {
+        "SkyboxFt": "",
+        "SkyboxBk": "",
+        "SkyboxRt": "",
+        "SkyboxLf": "",
+        "SkyboxUp": "",
+        "SkyboxDn": ""
+      }
+    },
+    {
+      "name": "Soft Blue Hour",
+      "directory": "Soft_Blue_Hour",
+      "sourceWidth": 1774,
+      "sourceHeight": 887,
+      "faceSize": 512,
+      "maxRawEdgeError": 0,
+      "assetIds": {
+        "SkyboxFt": "",
+        "SkyboxBk": "",
+        "SkyboxRt": "",
+        "SkyboxLf": "",
+        "SkyboxUp": "",
+        "SkyboxDn": ""
+      }
+    },
+    {
+      "name": "Nostalgic Dawn",
+      "directory": "Nostalgic_Dawn",
+      "sourceWidth": 1774,
+      "sourceHeight": 887,
+      "faceSize": 512,
+      "maxRawEdgeError": 0,
+      "assetIds": {
+        "SkyboxFt": "",
+        "SkyboxBk": "",
+        "SkyboxRt": "",
+        "SkyboxLf": "",
+        "SkyboxUp": "",
+        "SkyboxDn": ""
+      }
+    },
+    {
+      "name": "Melancholic Twilight",
+      "directory": "Melancholic_Twilight",
+      "sourceWidth": 1774,
+      "sourceHeight": 887,
+      "faceSize": 512,
+      "maxRawEdgeError": 0,
+      "assetIds": {
+        "SkyboxFt": "",
+        "SkyboxBk": "",
+        "SkyboxRt": "",
+        "SkyboxLf": "",
+        "SkyboxUp": "",
+        "SkyboxDn": ""
+      }
+    },
+    {
+      "name": "Morning Serenity",
+      "directory": "Morning_Serenity",
+      "sourceWidth": 1774,
+      "sourceHeight": 887,
+      "faceSize": 512,
+      "maxRawEdgeError": 0,
+      "assetIds": {
+        "SkyboxFt": "",
+        "SkyboxBk": "",
+        "SkyboxRt": "",
+        "SkyboxLf": "",
+        "SkyboxUp": "",
+        "SkyboxDn": ""
+      }
+    },
+    {
+      "name": "Mountain Serenity",
+      "directory": "Mountain_Serenity",
+      "sourceWidth": 1774,
+      "sourceHeight": 887,
+      "faceSize": 512,
+      "maxRawEdgeError": 0,
+      "assetIds": {
+        "SkyboxFt": "",
+        "SkyboxBk": "",
+        "SkyboxRt": "",
+        "SkyboxLf": "",
+        "SkyboxUp": "",
+        "SkyboxDn": ""
+      }
+    },
+    {
+      "name": "Cinematic Realism",
+      "directory": "Cinematic_Realism",
+      "sourceWidth": 1774,
+      "sourceHeight": 887,
+      "faceSize": 512,
+      "maxRawEdgeError": 0,
+      "assetIds": {
+        "SkyboxFt": "",
+        "SkyboxBk": "",
+        "SkyboxRt": "",
+        "SkyboxLf": "",
+        "SkyboxUp": "",
+        "SkyboxDn": ""
+      }
+    }
+  ]
+}

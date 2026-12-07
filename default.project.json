@@ -1,0 +1,11 @@
+{
+  "name": "Roblox Visual Enhancement Studio",
+  "tree": {
+    "$className": "DataModel",
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "VisualStudio": { "$path": "src" }
+      }
+    }
+  }
+}

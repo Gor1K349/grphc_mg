@@ -1,0 +1,248 @@
+local Schema=require(script.Parent.Schema)
+local State=require(script.Parent.State)
+local Scene={}; Scene.__index=Scene
+local function rgb(v) return Color3.fromRGB(v[1],v[2],v[3]) end
+local function kelvin(k)
+ if k==6500 then return Color3.new(1,1,1) end
+ local t=k/100
+ local r=t<=66 and 255 or 329.698727446*((t-60)^-0.1332047592)
+ local g=t<=66 and 99.4708025861*math.log(t)-161.1195681661 or 288.1221695283*((t-60)^-0.0755148492)
+ local b=t>=66 and 255 or (t<=19 and 0 or 138.5177312231*math.log(t-10)-305.0447927307)
+ return Color3.fromRGB(math.clamp(r,0,255),math.clamp(g,0,255),math.clamp(b,0,255))
+end
+local function multiply(a,b) return Color3.new(a.R*b.R,a.G*b.G,a.B*b.B) end
+function Scene.new(services)
+ local self=setmetatable({s=services,state=State.new(),groups={},created={},nodes={},connections={},queue={},head=1,index={},active=false,config=nil},Scene)
+ self.folder=Instance.new('Folder'); self.folder.Name='VXNQR_VisualStudio_Decor'; self.folder:SetAttribute('VisualStudioOwned',true); self.folder.Parent=services.Workspace
+ local function track(o)
+  if o:IsDescendantOf(self.folder) then return end
+  if o:IsA('BasePart') or o:IsA('Light') or o:IsA('PostEffect') then self.index[o]=true; if self.active then table.insert(self.queue,o) end end
+ end
+ for _,o in ipairs(services.Workspace:GetDescendants()) do track(o) end
+ table.insert(self.connections,services.Workspace.DescendantAdded:Connect(track))
+ table.insert(self.connections,services.Workspace.DescendantRemoving:Connect(function(o)
+  self.index[o]=nil; self.state:releaseObject(o)
+  for _,g in pairs(self.groups) do g[o]=nil end
+ end))
+ table.insert(self.connections,services.Lighting.ChildAdded:Connect(function(o)
+  if self.active and not self.created[o] then
+   if o:IsA('PostEffect') then self:suppress(o) end
+   if o:IsA('Atmosphere') and self.config.fog.DistanceEnabled then self:detach('fog',o) end
+  end
+ end))
+ table.insert(self.connections,services.Workspace:GetPropertyChangedSignal('CurrentCamera'):Connect(function()
+  if self.active then self:camera() end
+ end))
+ return self
+end
+function Scene:write(group,o,key,value,seconds)
+ -- nil is a real value for Parent; use detach() for that case.
+ local ok=self.state:write(o,key,value,seconds)
+ if ok then
+  self.groups[group]=self.groups[group] or {}; local g=self.groups[group]
+  g[o]=g[o] or {}; g[o][key]=true
+ end
+ return ok
+end
+function Scene:detach(group,o)
+ -- State uses nil to mean no value, so park originals in a local Folder.
+ if not self.park then self.park=Instance.new('Folder'); self.park.Name='VisualStudio_Suspended' end
+ return self:write(group,o,'Parent',self.park)
+end
+function Scene:release(group)
+ local g=self.groups[group]; if not g then return end
+ self.groups[group]=nil
+ for o,fields in pairs(g) do for k in pairs(fields) do self.state:release(o,k) end end
+end
+function Scene:node(key,class,parent)
+ local node=self.nodes[key]
+ if node and node.Parent then return node end
+ node=parent:FindFirstChildOfClass(class)
+ if not node then
+  local ok,value=pcall(Instance.new,class)
+  if not ok then self.state.unsupported[class]=tostring(value); return nil end
+  node=value; node.Name='VES_'..key; node:SetAttribute('VisualStudioOwned',true); self.created[node]=true; node.Parent=parent
+ end
+ self.nodes[key]=node; return node
+end
+function Scene:ownedEffect(key,class)
+ local node=self.nodes[key]
+ if node and node.Parent then return node end
+ local ok,o=pcall(Instance.new,class)
+ if not ok then self.state.unsupported[class]=tostring(o); return nil end
+ o.Name='VES_'..key; o:SetAttribute('VisualStudioOwned',true); self.created[o]=true
+ o.Enabled=false; o.Parent=self.s.Lighting; self.nodes[key]=o; return o
+end
+function Scene:suppress(o)
+ if self.created[o] or o:GetAttribute('VisualStudioOwned') or not o:IsA('PostEffect') then return end
+ local class=o.ClassName; local c=self.config
+ local replace=c.settings.ReplacePost
+ local wanted=(class=='ColorCorrectionEffect' and c.grading.Enabled) or
+  (class=='ColorGradingEffect' and c.grading.Tonemapping) or
+  (class=='BloomEffect' and c.post.Bloom) or (class=='SunRaysEffect' and c.post.SunRays) or
+  (class=='DepthOfFieldEffect' and c.post.DOF) or (class=='BlurEffect' and c.post.Blur)
+ if replace and wanted then self:write('suppress',o,'Enabled',false) end
+end
+function Scene:camera()
+ if self.cameraConnection then self.cameraConnection:Disconnect(); self.cameraConnection=nil end
+ local camera=self.s.Workspace.CurrentCamera
+ if camera then
+  for _,o in ipairs(camera:GetChildren()) do self:suppress(o) end
+  self.cameraConnection=camera.ChildAdded:Connect(function(o) if self.active then self:suppress(o) end end)
+ end
+end
+function Scene:world(o)
+ if not self.active or not o.Parent then return end
+ local c=self.config
+ if o:IsA('Light') then
+  local g=c[o.ClassName]
+  if g and (g.Enabled or (c.shadows.Enabled and c.shadows.Artificial)) then
+   local id=o.ClassName
+   if g.Enabled then
+   local bright=self.state:base(o,'Brightness') or 1
+   self:write(id,o,'Brightness',math.clamp(bright*g.Brightness*c.lightGlobal.Brightness,0,40))
+   local range=self.state:base(o,'Range') or 8
+   self:write(id,o,'Range',math.clamp(range*g.Range*c.lightGlobal.Range,0,60))
+   if g.OverrideColor then self:write(id,o,'Color',multiply(rgb(g.Color),kelvin(g.Temperature))) else self.state:release(o,'Color') end
+   if g.Angle then self:write(id,o,'Angle',g.Angle) end
+   end
+   self:write(id,o,'Shadows',(c.shadows.Enabled and c.shadows.Artificial) or g.Shadows)
+  else self.state:release(o,'Shadows') end
+ elseif o:IsA('BasePart') and o~=self.s.Workspace.Terrain then
+  local model=o:FindFirstAncestorOfClass('Model'); local character=false
+  while model do
+   if model:FindFirstChildOfClass('Humanoid') then character=true; break end
+   model=model:FindFirstAncestorOfClass('Model')
+  end
+  local enable=c.shadows.Enabled and ((character and c.shadows.Characters) or (not character and c.shadows.Environment))
+  if enable then self:write('cast',o,'CastShadow',true) else self.state:release(o,'CastShadow') end
+  if character then return end
+  local mat=o.Material.Name
+  local selected=(c.reflection.Metal and (mat=='Metal' or mat=='DiamondPlate' or mat=='CorrodedMetal')) or
+   (c.reflection.Stone and (mat=='Marble' or mat=='Granite' or mat=='Slate' or mat=='Cobblestone')) or
+   (c.reflection.Gloss and (mat=='SmoothPlastic' or mat=='Concrete' or mat=='Asphalt'))
+  if c.reflection.Enabled and selected then self:write('reflection',o,'Reflectance',c.reflection.Reflectance) else self.state:release(o,'Reflectance') end
+  if c.environment.Enabled then
+   local color=self.state:base(o,'Color'); local target=color
+   if c.environment.Vegetation and (mat=='Grass' or mat=='LeafyGrass') then target=target:Lerp(rgb(c.environment.VegetationColor),c.environment.VegetationBlend) end
+   if c.environment.Frost and (mat=='Grass' or mat=='LeafyGrass' or mat=='Wood' or mat=='Rock' or mat=='Slate') then target=target:Lerp(Color3.new(0.9,0.94,1),c.environment.FrostBlend) end
+   if target~=color then self:write('environment',o,'Color',target) else self.state:release(o,'Color') end
+  end
+ elseif o:IsA('PostEffect') then self:suppress(o) end
+end
+function Scene:apply(c,category)
+ self.config=c; self.active=true
+ local L=self.s.Lighting; local T=self.s.Workspace.Terrain
+ local sec=c.settings.Smooth and c.settings.Transition or 0
+ local function wants(id) return not category or category==id end
+ if wants('lighting') then
+  local v=c.lighting
+  if v.Enabled then
+   for _,key in ipairs({'ClockTime','Brightness','ExposureCompensation','Ambient','OutdoorAmbient','ColorShift_Top','ColorShift_Bottom','EnvironmentDiffuseScale','EnvironmentSpecularScale','GeographicLatitude'}) do
+    local x=v[key]; if type(x)=='table' then x=rgb(x) end
+    if key=='ColorShift_Top' then x=multiply(x,kelvin(v.Temperature)) end
+    self:write('lighting',L,key,x,sec)
+   end
+  else self:release('lighting') end
+ end
+ if wants('shadows') then
+  if c.shadows.Enabled then self:write('shadows',L,'GlobalShadows',c.shadows.GlobalShadows); self:write('shadows',L,'ShadowSoftness',c.shadows.ShadowSoftness,sec)
+  else self:release('shadows'); self:release('cast') end
+ end
+ if wants('atmosphere') or wants('fog') then
+  local v=c.atmosphere
+  self:release('fog')
+  if c.fog.DistanceEnabled then
+   self:release('atmosphere')
+   for _,o in ipairs(L:GetChildren()) do if o:IsA('Atmosphere') then self:detach('fog',o) end end
+   self:write('fog',L,'FogStart',c.fog.FogStart,sec); self:write('fog',L,'FogEnd',c.fog.FogEnd,sec); self:write('fog',L,'FogColor',rgb(c.fog.Color),sec)
+  elseif v.Enabled then
+   local o=self:node('atmosphere','Atmosphere',L)
+   if o then for _,key in ipairs({'Density','Offset','Color','Decay','Glare','Haze'}) do local x=v[key]; self:write('atmosphere',o,key,type(x)=='table' and rgb(x) or x,sec) end end
+  else
+   self:release('atmosphere')
+   local o=self.nodes.atmosphere
+   if o and self.created[o] then o:Destroy(); self.created[o]=nil; self.nodes.atmosphere=nil end
+  end
+ end
+ if wants('sky') then
+  local v=c.sky
+  if v.Enabled then
+   local o=self:node('sky','Sky',L)
+   if o then
+    for _,key in ipairs({'CelestialBodiesShown','SunAngularSize','MoonAngularSize','StarCount'}) do
+     local x=v[key]; if key=='SunAngularSize' and not v.Sun then x=0 end; if key=='MoonAngularSize' and not v.Moon then x=0 end
+     self:write('sky',o,key,x)
+    end
+    self:write('sky',o,'SkyboxOrientation',Vector3.new(0,v.Yaw,0),sec)
+    for _,key in ipairs({'SkyboxBk','SkyboxDn','SkyboxFt','SkyboxLf','SkyboxRt','SkyboxUp','SunTextureId','MoonTextureId'}) do
+     if v[key]~='' then self:write('sky',o,key,Schema.asset(v[key])) else self.state:release(o,key) end
+    end
+   end
+  else self:release('sky'); local o=self.nodes.sky; if o and self.created[o] then o:Destroy(); self.created[o]=nil; self.nodes.sky=nil end end
+ end
+ if wants('clouds') then
+  local v=c.clouds
+  if v.Enabled then
+   local o=self:node('clouds','Clouds',T)
+   if o then self:write('clouds',o,'Enabled',v.Visible); self:write('clouds',o,'Cover',v.Cover,sec); self:write('clouds',o,'Density',v.Density,sec); self:write('clouds',o,'Color',rgb(v.Color),sec) end
+  else self:release('clouds'); local o=self.nodes.clouds; if o and self.created[o] then o:Destroy(); self.created[o]=nil; self.nodes.clouds=nil end end
+ end
+ if wants('grading') or wants('post') then
+  local v=c.grading; local p=c.post
+  local defs={
+   {'grade','ColorCorrectionEffect',v.Enabled,{Brightness=v.Brightness*v.Intensity,Contrast=v.Contrast*v.Intensity,Saturation=v.Saturation*v.Intensity,TintColor=Color3.new(1,1,1):Lerp(multiply(rgb(v.TintColor),kelvin(v.Temperature)),v.Intensity)}},
+   {'bloom','BloomEffect',p.Bloom,{Intensity=p.BloomIntensity,Size=p.BloomSize,Threshold=p.BloomThreshold}},
+   {'rays','SunRaysEffect',p.SunRays,{Intensity=p.SunIntensity,Spread=p.SunSpread}},
+   {'dof','DepthOfFieldEffect',p.DOF,{FocusDistance=p.FocusDistance,InFocusRadius=p.InFocusRadius,NearIntensity=p.NearIntensity,FarIntensity=p.FarIntensity}},
+   {'blur','BlurEffect',p.Blur,{Size=p.BlurSize}},
+  }
+  for _,d in ipairs(defs) do local o=self:ownedEffect(d[1],d[2]); if o then self:write('post',o,'Enabled',d[3]); for key,x in pairs(d[4]) do self:write('post',o,key,x,sec) end end end
+  if v.Tonemapping then
+   local o=self:ownedEffect('tonemap','ColorGradingEffect')
+   if o then self:write('post',o,'Enabled',true); local ok,value=pcall(function() return Enum.TonemapperPreset[v.TonemapperPreset] end); if ok then self:write('post',o,'TonemapperPreset',value) end end
+  elseif self.nodes.tonemap then self:write('post',self.nodes.tonemap,'Enabled',false) end
+ end
+ if wants('grading') or wants('post') or wants('settings') then
+  self:release('suppress')
+  for _,o in ipairs(L:GetChildren()) do self:suppress(o) end
+  self:camera()
+ end
+ if wants('water') then
+  if c.water.Enabled then for _,key in ipairs({'WaterColor','WaterTransparency','WaterReflectance','WaterWaveSize','WaterWaveSpeed'}) do local x=c.water[key]; self:write('water',T,key,type(x)=='table' and rgb(x) or x,sec) end
+  else self:release('water') end
+ end
+ for _,id in ipairs({'PointLight','SpotLight','SurfaceLight','reflection','environment'}) do if wants(id) and not c[id].Enabled then self:release(id) end end
+ if not category or wants('shadows') or wants('reflection') or wants('environment') or wants('PointLight') or wants('SpotLight') or wants('SurfaceLight') or wants('lightGlobal') then
+  self.queue={}; self.head=1; for o in pairs(self.index) do table.insert(self.queue,o) end
+ end
+end
+function Scene:step(dt)
+ self.state:step(dt)
+ if not self.active then return end
+ local limit=self.config.performance.WorldBatch
+ for _=1,limit do
+  local o=self.queue[self.head]; if not o then self.queue={}; self.head=1; break end
+  self.queue[self.head]=false; self.head=self.head+1
+  if o.Parent and self.index[o] then self:world(o) end
+ end
+ -- Time lock is opt-in; no other game property is continuously reasserted.
+ if self.config.lighting.Enabled and self.config.lighting.LockTime then
+  if math.abs(self.s.Lighting.ClockTime-self.config.lighting.ClockTime)>1/120 then self:write('lighting',self.s.Lighting,'ClockTime',self.config.lighting.ClockTime) end
+ end
+end
+function Scene:stop()
+ self.active=false; self.queue={}; self.head=1
+ if self.cameraConnection then self.cameraConnection:Disconnect(); self.cameraConnection=nil end
+ self.state:restore(); self.groups={}
+ for o in pairs(self.created) do o:Destroy() end
+ self.created={}; self.nodes={}
+ if self.park then self.park:Destroy(); self.park=nil end
+end
+function Scene:destroy()
+ self:stop(); self.state.alive=false
+ for _,c in ipairs(self.connections) do c:Disconnect() end
+ self.connections={}; self.index={}; self.folder:Destroy()
+end
+Scene.rgb=rgb
+return Scene

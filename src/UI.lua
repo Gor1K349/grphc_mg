@@ -1,0 +1,360 @@
+local Schema=require(script.Parent.Schema)
+local Presets=require(script.Parent.Presets)
+local UI={}; UI.__index=UI
+local colors={bg=Color3.fromRGB(16,19,27),panel=Color3.fromRGB(24,29,40),field=Color3.fromRGB(34,41,55),text=Color3.fromRGB(230,236,247),muted=Color3.fromRGB(151,166,190),accent=Color3.fromRGB(119,185,218)}
+local function make(class,props,parent)
+ local o=Instance.new(class); for k,v in pairs(props or {}) do o[k]=v end; o.Parent=parent; return o
+end
+local function round(o,r) make('UICorner',{CornerRadius=UDim.new(0,r or 9)},o) end
+local function label(parent,text,size)
+ return make('TextLabel',{BackgroundTransparency=1,Text=text,TextColor3=colors.text,TextSize=size or 14,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Center,TextWrapped=true,Size=UDim2.new(1,0,0,28)},parent)
+end
+function UI.new(app)
+ local self=setmetatable({app=app,connections={},pageConnections={},popupConnections={},tab='home',search='',rows={},drag=nil,hidden=false,minimized=false},UI)
+ local pg=app.services.Players.LocalPlayer:WaitForChild('PlayerGui')
+ self.gui=make('ScreenGui',{Name='VXNQR_VisualStudio',ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=70,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},pg)
+ self.decor=make('Frame',{Name='DecorativeOverlays',Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Active=false,ZIndex=1},self.gui)
+ self:createDecor()
+ local saved=app.config.ui
+ self.window=make('Frame',{Name='Editor',BackgroundColor3=colors.bg,BackgroundTransparency=0.05,Position=UDim2.fromOffset(saved.x or 80,saved.y or 70),Size=UDim2.fromOffset(saved.w or 930,saved.h or 670),ClipsDescendants=true,ZIndex=10},self.gui)
+ round(self.window,14); make('UIStroke',{Color=Color3.fromRGB(64,85,107),Thickness=1,Transparency=0.2},self.window)
+ make('UIGradient',{Color=ColorSequence.new(colors.panel,colors.bg),Rotation=35},self.window)
+ self.top=make('Frame',{Size=UDim2.new(1,0,0,58),BackgroundColor3=colors.panel,BackgroundTransparency=0.1,Active=true},self.window)
+ local title=label(self.top,'VISUAL STUDIO  /  VXNQR',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
+ local actions={{'—',function() self:toggleMinimize() end},{'□',function() self:toggleMaximize() end},{'×',function() self.app:quit() end}}
+ for i,a in ipairs(actions) do
+  local button=self:button(self.top,a[1],a[2],false)
+  button.Size=UDim2.fromOffset(36,32); button.Position=UDim2.new(1,-(4-i)*42,0,12)
+ end
+ self.side=make('ScrollingFrame',{Position=UDim2.fromOffset(12,70),Size=UDim2.new(0,205,1,-122),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y},self.window)
+ make('UIListLayout',{Padding=UDim.new(0,4),SortOrder=Enum.SortOrder.LayoutOrder},self.side)
+ self.tabs={}
+ local tabs={{'home','Главная'},{'presets','Графические пресеты'},{'lighting','Глобальное освещение'},{'lights','Источники света'},{'shadows','Тени'},{'atmosphere','Атмосфера'},{'fog','Туман'},{'sky','Небо'},{'clouds','Облака'},{'grading','Цветокоррекция'},{'post','Постобработка'},{'reflection','Отражения'},{'water','Вода'},{'weather','Погода'},{'environment','Материалы / окружение'},{'custom','Свои пресеты / JSON'},{'performance','Производительность'},{'settings','Настройки'}}
+ for i,tab in ipairs(tabs) do
+  local button=self:button(self.side,string.format('%02d  %s',i,tab[2]),function() self:show(tab[1]) end,false)
+  button.LayoutOrder=i; button.TextSize=12; button.TextXAlignment=Enum.TextXAlignment.Left
+  make('UIPadding',{PaddingLeft=UDim.new(0,10)},button); self.tabs[tab[1]]=button
+ end
+ self.find=make('TextBox',{PlaceholderText='Поиск по настройкам…',Text='',ClearTextOnFocus=false,TextColor3=colors.text,PlaceholderColor3=colors.muted,Font=Enum.Font.Gotham,TextSize=13,BackgroundColor3=colors.field,Position=UDim2.fromOffset(235,72),Size=UDim2.new(1,-255,0,36)},self.window); round(self.find)
+ self.body=make('ScrollingFrame',{Position=UDim2.fromOffset(235,120),Size=UDim2.new(1,-255,1,-177),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=4,ScrollBarImageColor3=colors.accent,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y},self.window)
+ self.layout=make('UIListLayout',{Padding=UDim.new(0,9),SortOrder=Enum.SortOrder.LayoutOrder},self.body)
+ make('UIPadding',{PaddingRight=UDim.new(0,8),PaddingBottom=UDim.new(0,18)},self.body)
+ self.footer=label(self.window,'Готово · RightShift — скрыть / показать',12); self.footer.Position=UDim2.new(0,18,1,-42); self.footer.Size=UDim2.new(1,-180,0,30); self.footer.TextColor3=colors.muted
+ self.compare=self:button(self.window,'Original / Enhanced',function() app:toggle() end,false)
+ self.compare.Size=UDim2.fromOffset(160,30); self.compare.Position=UDim2.new(1,-178,1,-42); self.compare.TextSize=11
+ self.grip=self:button(self.window,'◢',function() end,false); self.grip.Size=UDim2.fromOffset(22,22); self.grip.Position=UDim2.new(1,-24,1,-24)
+ self:connect(self.top.InputBegan,function(input)
+  if input.UserInputType==Enum.UserInputType.MouseButton1 and input.Position.X<self.top.AbsolutePosition.X+self.top.AbsoluteSize.X-135 then
+   self.drag={kind='move',start=Vector2.new(input.Position.X,input.Position.Y),pos=self.window.AbsolutePosition}
+  end
+ end)
+ self:connect(self.grip.InputBegan,function(input) if input.UserInputType==Enum.UserInputType.MouseButton1 then self.drag={kind='resize',start=Vector2.new(input.Position.X,input.Position.Y),size=self.window.AbsoluteSize} end end)
+ self:connect(app.services.UserInputService.InputChanged,function(input)
+  if input.UserInputType~=Enum.UserInputType.MouseMovement then return end
+  local p=Vector2.new(input.Position.X,input.Position.Y)
+  if self.drag then
+   local d=p-self.drag.start
+   if self.drag.kind=='move' then self.window.Position=UDim2.fromOffset(self.drag.pos.X+d.X,self.drag.pos.Y+d.Y)
+   else self.window.Size=UDim2.fromOffset(self.drag.size.X+d.X,self.drag.size.Y+d.Y) end
+   self:clamp()
+  elseif self.slider then self.slider(p.X) end
+ end)
+ self:connect(app.services.UserInputService.InputEnded,function(input)
+  if input.UserInputType==Enum.UserInputType.MouseButton1 then
+   self.drag=nil
+   if self.slider then local finish=self.sliderFinish; self.slider=nil; self.sliderFinish=nil; if finish then finish() end end
+  end
+ end)
+ self:connect(app.services.UserInputService.InputBegan,function(input,processed)
+  if processed or app.services.UserInputService:GetFocusedTextBox() then return end
+  if input.KeyCode.Name==app.current.settings.Hotkey then self.hidden=not self.hidden; self.window.Visible=not self.hidden end
+ end)
+ self:connect(self.find:GetPropertyChangedSignal('Text'),function()
+  self.search=self.find.Text
+  self:show(self.search~='' and 'search' or self.tab)
+ end)
+ self:connect(self.gui:GetPropertyChangedSignal('AbsoluteSize'),function() self:clamp() end)
+ self:clamp(); self:show('home'); return self
+end
+function UI:connect(signal,fn,page)
+ local conn=signal:Connect(fn); table.insert(page=='popup' and self.popupConnections or (page and self.pageConnections or self.connections),conn); return conn
+end
+function UI:button(parent,text,fn,page)
+ local b=make('TextButton',{Text=text,Font=Enum.Font.GothamMedium,TextSize=13,TextColor3=colors.text,BackgroundColor3=colors.field,AutoButtonColor=true,Size=UDim2.new(1,0,0,36)},parent); round(b,8)
+ self:connect(b.Activated,function() local ok,err=pcall(fn); if not ok then self:status('Ошибка: '..tostring(err)) end end,page)
+ self:connect(b.MouseEnter,function() if b.Parent then self.app.services.TweenService:Create(b,TweenInfo.new(0.12),{BackgroundColor3=(b:GetAttribute('RestColor') or colors.field):Lerp(colors.accent,0.18)}):Play() end end,page)
+ self:connect(b.MouseLeave,function() if b.Parent then self.app.services.TweenService:Create(b,TweenInfo.new(0.12),{BackgroundColor3=b:GetAttribute('RestColor') or colors.field}):Play() end end,page)
+ return b
+end
+function UI:clearPopup()
+ for _,conn in ipairs(self.popupConnections) do conn:Disconnect() end; self.popupConnections={}
+ if self.popup then self.popup:Destroy(); self.popup=nil end
+end
+function UI:dropdown(anchor,options,selected,choose)
+ self:clearPopup()
+ local origin=self.window.AbsolutePosition; local pos=anchor.AbsolutePosition; local view=self.window.AbsoluteSize
+ local width=math.min(300,view.X-30); local height=math.min(#options*36+10,240,view.Y-75)
+ local x=math.clamp(pos.X-origin.X,12,math.max(12,view.X-width-12))
+ local y=math.clamp(pos.Y-origin.Y+anchor.AbsoluteSize.Y+4,62,math.max(62,view.Y-height-12))
+ local panel=make('ScrollingFrame',{BackgroundColor3=colors.panel,Size=UDim2.fromOffset(width,height),Position=UDim2.fromOffset(x,y),ZIndex=100,BorderSizePixel=0,ScrollBarThickness=4,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y},self.window)
+ self.popup=panel; round(panel,9)
+ make('UIListLayout',{Padding=UDim.new(0,2)},panel)
+ make('UIPadding',{PaddingLeft=UDim.new(0,5),PaddingRight=UDim.new(0,5),PaddingTop=UDim.new(0,5),PaddingBottom=UDim.new(0,5)},panel)
+ for _,option in ipairs(options) do
+  local b=self:button(panel,(option==selected and '• ' or '')..option,function() self:clearPopup(); choose(option) end,'popup')
+  b.ZIndex=101; b.Size=UDim2.new(1,-2,0,34)
+ end
+end
+function UI:status(text) self.footer.Text=text; self.statusUntil=os.clock()+5 end
+function UI:metrics(text) if not self.statusUntil or os.clock()>self.statusUntil then self.footer.Text=text end end
+function UI:clamp()
+ local view=self.gui.AbsoluteSize; if view.X<1 then return end
+ local size=self.window.AbsoluteSize
+ local width=math.min(math.max(size.X,math.min(650,view.X-16)),view.X-16)
+ local height=self.minimized and 58 or math.min(math.max(size.Y,math.min(430,view.Y-16)),view.Y-16)
+ local pos=self.window.AbsolutePosition
+ self.window.Size=UDim2.fromOffset(width,height)
+ self.window.Position=UDim2.fromOffset(math.clamp(pos.X,8,math.max(8,view.X-width-8)),math.clamp(pos.Y,8,math.max(8,view.Y-height-8)))
+ -- Narrow windows retain a compact sidebar and usable content width.
+ local sideWidth=width<760 and 165 or 205
+ self.side.Size=UDim2.new(0,sideWidth,1,-122)
+ local left=sideWidth+30
+ self.find.Position=UDim2.fromOffset(left,72); self.find.Size=UDim2.new(1,-left-20,0,36)
+ self.body.Position=UDim2.fromOffset(left,120); self.body.Size=UDim2.new(1,-left-20,1,-177)
+end
+function UI:toggleMinimize()
+ self.minimized=not self.minimized
+ if self.minimized then self.beforeHeight=self.window.AbsoluteSize.Y; self.window.Size=UDim2.fromOffset(self.window.AbsoluteSize.X,58)
+ else self.window.Size=UDim2.fromOffset(self.window.AbsoluteSize.X,self.beforeHeight or 670) end
+ self.side.Visible=not self.minimized; self.body.Visible=not self.minimized; self.find.Visible=not self.minimized
+ self.footer.Visible=not self.minimized; self.compare.Visible=not self.minimized; self.grip.Visible=not self.minimized; self:clamp()
+end
+function UI:toggleMaximize()
+ if self.minimized then self:toggleMinimize() end
+ if self.beforeMax then self.window.Position=self.beforeMax.p; self.window.Size=self.beforeMax.s; self.beforeMax=nil
+ else self.beforeMax={p=self.window.Position,s=self.window.Size}; local v=self.gui.AbsoluteSize; self.window.Position=UDim2.fromOffset(8,8); self.window.Size=UDim2.fromOffset(v.X-16,v.Y-16) end
+ self:clamp()
+end
+function UI:uiState()
+ local p=self.window.AbsolutePosition; local s=self.window.AbsoluteSize
+ return {x=p.X,y=p.Y,w=s.X,h=self.minimized and (self.beforeHeight or 670) or s.Y}
+end
+function UI:clearPage()
+ self:clearPopup()
+ if self.slider then self.app:endGesture() end
+ self.slider=nil; self.sliderFinish=nil
+ for _,c in ipairs(self.pageConnections) do c:Disconnect() end; self.pageConnections={}
+ for _,child in ipairs(self.body:GetChildren()) do if child:IsA('GuiObject') then child:Destroy() end end
+ self.rows={}; self.body.CanvasPosition=Vector2.new(0,0)
+end
+function UI:text(text,size)
+ local l=label(self.body,text,size); l.AutomaticSize=Enum.AutomaticSize.Y; l.Size=UDim2.new(1,-4,0,24); l.TextColor3=size and colors.text or colors.muted; return l
+end
+function UI:input(parent,text,placeholder,height)
+ local input=make('TextBox',{Text=text or '',PlaceholderText=placeholder or '',ClearTextOnFocus=false,BackgroundColor3=colors.field,TextColor3=colors.text,PlaceholderColor3=colors.muted,Font=Enum.Font.Gotham,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left,Size=UDim2.new(1,0,0,height or 36)},parent); round(input,7)
+ make('UIPadding',{PaddingLeft=UDim.new(0,9),PaddingRight=UDim.new(0,9)},input); return input
+end
+function UI:row(group,f)
+ local value=self.app.current[group][f.key]
+ local h=f.kind=='color' and 114 or (f.kind=='number' and 81 or 66)
+ local card=make('Frame',{Size=UDim2.new(1,0,0,h),BackgroundColor3=colors.panel,BackgroundTransparency=0.2},self.body); round(card,9)
+ local title=label(card,f.label,13); title.Position=UDim2.fromOffset(12,5); title.Size=UDim2.new(1,-24,0,25)
+ if f.note then self:connect(card.MouseEnter,function() self:status(f.note) end,true) end
+ local function set(v)
+  local ok,err=self.app:edit(group,f.key,v)
+  if not ok then self:status(err); return false end
+  self:status(f.label..' · применено'); return true
+ end
+ if f.kind=='boolean' then
+  local button=self:button(card,value and 'ВКЛ' or 'ВЫКЛ',function() local v=not self.app.current[group][f.key]; if set(v) then self:show(self.tab) end end,true)
+  button.Position=UDim2.new(1,-94,0,29); button.Size=UDim2.fromOffset(80,28)
+  button.TextColor3=value and colors.accent or colors.muted
+ elseif f.kind=='enum' then
+  local button
+  button=self:button(card,tostring(value)..'  ▾',function()
+   self:dropdown(button,f.options,self.app.current[group][f.key],function(option) if set(option) then self:show(self.tab) end end)
+  end,true)
+  button.Position=UDim2.fromOffset(12,31); button.Size=UDim2.new(1,-24,0,28)
+ elseif f.kind=='number' then
+  local box=self:input(card,string.format('%.3f',value),'Число'); box.Position=UDim2.new(1,-112,0,4); box.Size=UDim2.fromOffset(99,28)
+  title.Size=UDim2.new(1,-130,0,26)
+  local track=make('TextButton',{Text='',AutoButtonColor=false,BackgroundColor3=colors.field,Position=UDim2.fromOffset(14,51),Size=UDim2.new(1,-28,0,7)},card); round(track,4)
+  local fill=make('Frame',{BackgroundColor3=colors.accent,BorderSizePixel=0,Size=UDim2.fromScale((value-f.min)/(f.max-f.min),1)},track); round(fill,4)
+  local knob=make('Frame',{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale((value-f.min)/(f.max-f.min),0.5),Size=UDim2.fromOffset(13,13),BackgroundColor3=colors.text,BorderSizePixel=0},track); round(knob,7)
+  local pending=value
+  local function paint(v) box.Text=string.format('%.3f',v); local a=(v-f.min)/(f.max-f.min); fill.Size=UDim2.fromScale(a,1); knob.Position=UDim2.fromScale(a,0.5) end
+  self:connect(track.InputBegan,function(input)
+   if input.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+   self.app:beginGesture()
+   local last=0
+   self.slider=function(x)
+    local a=math.clamp((x-track.AbsolutePosition.X)/math.max(1,track.AbsoluteSize.X),0,1)
+    pending=math.clamp(math.floor((f.min+a*(f.max-f.min))/f.step+0.5)*f.step,f.min,f.max)
+    paint(pending)
+    if os.clock()-last>0.065 then set(pending); last=os.clock() end
+   end
+   self.sliderFinish=function() set(pending); self.app:endGesture() end
+   self.slider(input.Position.X)
+  end,true)
+  self:connect(box.FocusLost,function() local v=tonumber(box.Text); if v and set(v) then paint(v) else paint(self.app.current[group][f.key]) end end,true)
+ elseif f.kind=='color' then
+  local swatch=make('Frame',{Position=UDim2.fromOffset(12,34),Size=UDim2.fromOffset(32,28),BackgroundColor3=Color3.fromRGB(value[1],value[2],value[3])},card); round(swatch,6)
+  local box=self:input(card,string.format('#%02X%02X%02X',value[1],value[2],value[3]),'#RRGGBB'); box.Position=UDim2.fromOffset(53,34); box.Size=UDim2.fromOffset(105,28)
+  local rgbBox=self:input(card,table.concat(value,', '),'R, G, B'); rgbBox.Position=UDim2.fromOffset(167,34); rgbBox.Size=UDim2.new(1,-180,0,28)
+  local function color(v) if set(v) then swatch.BackgroundColor3=Color3.fromRGB(v[1],v[2],v[3]); box.Text=string.format('#%02X%02X%02X',v[1],v[2],v[3]); rgbBox.Text=table.concat(v,', ') end end
+  self:connect(box.FocusLost,function() local s=box.Text:gsub('#',''); if #s==6 and s:match('^%x+$') then color({tonumber(s:sub(1,2),16),tonumber(s:sub(3,4),16),tonumber(s:sub(5,6),16)}) else self:status('Нужен HEX #RRGGBB') end end,true)
+  self:connect(rgbBox.FocusLost,function() local r,g,b=rgbBox.Text:match('^%s*(%d+)%s*,%s*(%d+)%s*,%s*(%d+)%s*$'); if r then color({tonumber(r),tonumber(g),tonumber(b)}) else self:status('RGB: 0–255, 0–255, 0–255') end end,true)
+  local palette={{255,255,255},{231,240,250},{191,213,237},{138,174,215},{255,235,203},{255,206,151},{147,178,128},{181,163,196},{95,108,133},{0,0,0}}
+  for i,v in ipairs(palette) do local b=self:button(card,'',function() color(v) end,true); b.BackgroundColor3=Color3.fromRGB(v[1],v[2],v[3]); b:SetAttribute('RestColor',b.BackgroundColor3); b.Position=UDim2.fromOffset(12+(i-1)*27,77); b.Size=UDim2.fromOffset(22,22) end
+ else
+  local box=self:input(card,value,'Значение'); box.Position=UDim2.fromOffset(12,31); box.Size=UDim2.new(1,-24,0,28)
+  self:connect(box.FocusLost,function() if not set(box.Text) then box.Text=self.app.current[group][f.key] end end,true)
+ end
+end
+function UI:category(id)
+ local g=Schema.groups[id]
+ self:text(g.title,21); if g.note~='' then self:text(g.note) end
+ self:button(self.body,'Сбросить раздел',function() self.app:reset(id); self:show(self.tab) end,true)
+ for _,f in ipairs(g.fields) do self:row(id,f) end
+end
+local function sorted(t) local keys={}; for k in pairs(t) do table.insert(keys,k) end; table.sort(keys); return keys end
+function UI:custom()
+ self:text('Пользовательские пресеты',22)
+ self:text('JSON содержит только данные. Сохранение с тем же именем обновляет пресет. Для копии укажи новое имя; категория импортирует только выбранный раздел.')
+ local name=self:input(self.body,self.app.name or 'My preset','Имя')
+ local desc=self:input(self.body,self.app.description or '','Описание')
+ local category='Все разделы'
+ local choose; choose=self:button(self.body,'Импорт: '..category,function()
+  local options={'Все разделы'}; for _,id in ipairs(Schema.order) do table.insert(options,id) end
+  self:dropdown(choose,options,category,function(option) category=option; choose.Text='Импорт: '..category end)
+ end,true)
+ local text=self:input(self.body,'','Вставь JSON сюда',210); text.MultiLine=true; text.TextYAlignment=Enum.TextYAlignment.Top; text.TextWrapped=false; text.Font=Enum.Font.Code; text.TextSize=12
+ self:button(self.body,'Экспорт текущих настроек → поле JSON',function() text.Text=self.app.config:encode(self.app.current,name.Text,desc.Text); text:CaptureFocus(); self:status('JSON готов: Ctrl+A, Ctrl+C') end,true)
+ self:button(self.body,'Применить JSON из поля',function()
+  local doc,err=self.app.config:decode(text.Text)
+  if not doc then self:status(err); return end
+  self.app:applyDocument(doc,category~='Все разделы' and category or nil); self:status('JSON применён')
+ end,true)
+ self:button(self.body,'Сохранить / обновить / создать копию',function()
+  local ok,err=self.app.config:savePreset(name.Text,desc.Text,self.app.current)
+  if ok then self.app:persist(); self:show('custom'); self:status('Пресет сохранён') else self:status(err) end
+ end,true)
+ self:button(self.body,'Создать с нуля',function() self.app:replace(Schema.defaults(),'New preset'); self:show('custom') end,true)
+ if self.renameSource then self:text('Переименование: '..self.renameSource..' → имя из поля сверху')
+  self:button(self.body,'Подтвердить переименование выбранного',function()
+   local source=self.renameSource; local doc=self.app.config.presets[source]
+   if doc then local ok,err=self.app.config:savePreset(name.Text,desc.Text,doc.config); if ok then if name.Text~=source then self.app.config.presets[source]=nil end; self.renameSource=nil; self.app:persist(); self:show('custom') else self:status(err) end end
+  end,true)
+ end
+ for _,key in ipairs(sorted(self.app.config.presets)) do
+  local doc=self.app.config.presets[key]; self:text(key..' · '..doc.description,15)
+  self:button(self.body,'Применить '..key,function() self.app:applyDocument(doc,category~='Все разделы' and category or nil); self:show('custom') end,true)
+  self:button(self.body,'Переименовать '..key,function() self.renameSource=key; self:show('custom') end,true)
+  self:button(self.body,'Удалить '..key,function() self.app.config.presets[key]=nil; self.app:persist(); self:show('custom') end,true)
+ end
+end
+function UI:skyLibrary()
+ self:text('Skybox Studio',22)
+ self:text('Небо выбирается независимо от художественного пресета. Пока нет собственных текстур, миниатюра показывает встроенную грань Roblox. Это не девять готовых фотографических кубических карт.')
+ local all={}; for _,x in ipairs(Presets.skies) do table.insert(all,x) end
+ for _,name in ipairs(sorted(self.app.config.skies)) do table.insert(all,{name=name,sky=self.app.config.skies[name],custom=true,description='Пользовательское небо'}) end
+ for _,x in ipairs(all) do
+  local card=make('Frame',{Size=UDim2.new(1,0,0,86),BackgroundColor3=colors.panel},self.body); round(card)
+  make('ImageLabel',{Position=UDim2.fromOffset(8,8),Size=UDim2.fromOffset(70,70),BackgroundColor3=colors.field,Image=Schema.asset(x.sky.SkyboxFt)~='' and Schema.asset(x.sky.SkyboxFt) or 'rbxasset://textures/sky/sky512_ft.tex'},card)
+  local b=self:button(card,x.name,function() self.app:merge('sky',x.sky); self:show('sky') end,true); b.Position=UDim2.fromOffset(90,8); b.Size=UDim2.new(1,-102,0,30)
+  local l=label(card,x.description,11); l.TextColor3=colors.muted; l.Position=UDim2.fromOffset(90,42); l.Size=UDim2.new(1,-102,0,36)
+ end
+ local library=self:input(self.body,'','Вставь заполненный assets/skies/manifest.json',120); library.MultiLine=true; library.TextYAlignment=Enum.TextYAlignment.Top; library.Font=Enum.Font.Code; library.TextSize=11
+ self:button(self.body,'Импортировать библиотеку Asset ID из manifest.json',function()
+  local ok,message=self.app.config:importSkies(library.Text)
+  if ok then self.app:persist(); self:show('sky') end
+  self:status(message)
+ end,true)
+ local name=self:input(self.body,'My sky','Название неба')
+ self:button(self.body,'Сохранить текущую конфигурацию неба',function()
+  local count=0; for _ in pairs(self.app.config.skies) do count=count+1 end
+  if #name.Text<1 or #name.Text>100 or (not self.app.config.skies[name.Text] and count>=32) then self:status('Имя: 1–100 символов, максимум 32 неба'); return end
+  self.app.config.skies[name.Text]=Schema.clone(self.app.current.sky); self.app:persist(); self:show('sky')
+ end,true)
+ self:button(self.body,'Удалить пользовательское небо по имени',function() self.app.config.skies[name.Text]=nil; self.app:persist(); self:show('sky') end,true)
+ self:category('sky')
+end
+function UI:show(tab)
+ if self.app.dead then return end
+ self:clearPage()
+ if tab~='search' then self.tab=tab end
+ for key,button in pairs(self.tabs) do button.TextColor3=key==self.tab and colors.accent or colors.muted end
+ if tab=='search' then
+  self:text('Результаты поиска',22)
+  local query=string.lower(self.search)
+  for _,id in ipairs(Schema.order) do for _,f in ipairs(Schema.groups[id].fields) do
+   if string.find(string.lower(f.label..' '..f.key..' '..id),query,1,true) then self:row(id,f) end
+  end end
+ elseif tab=='home' then
+  self:text('Свет создаёт настроение.',26)
+  self:text('Девять художественных пресетов и отдельное небо. Начни с Morning Serenity, затем настрой картинку под свою карту.')
+  self:button(self.body,'Применить Morning Serenity',function() self.app:art('Morning Serenity'); self:show('home') end,true)
+  self:button(self.body,'Открыть графические пресеты',function() self:show('presets') end,true)
+  self:button(self.body,'Скрыть окно · эффекты остаются',function() self.hidden=true; self.window.Visible=false end,true)
+  self:button(self.body,'Original / Enhanced',function() self.app:toggle() end,true)
+  self:button(self.body,'Отменить последнее изменение',function() self.app:undo(); self:show('home') end,true)
+  self:button(self.body,'Сбросить все настройки',function() self.app:replace(Schema.defaults(),'Custom'); self:show('home') end,true)
+  self:button(self.body,'Завершить и восстановить графику',function() self.app:quit() end,true)
+  self:text('Статус совместимости',18)
+  self:text('Обычный PlayerGui и клиентские свойства Roblox. Работа Potassium не проверена здесь. Закрытие редактора не устраняет риск от инжектора. Зерно, туман, погода и влажные поверхности — визуальные имитации.')
+ elseif tab=='presets' then
+  self:text('Графические пресеты',22)
+  self:button(self.body,'Original / Vanilla',function() self.app:disable(); self:status('Исходная графика восстановлена') end,true)
+  for _,p in ipairs(Presets.art) do
+   self:text(p.name,17); self:text(p.description)
+   self:button(self.body,'Применить '..p.name,function() self.app:art(p.name); self:status(p.name..' применён') end,true)
+  end
+ elseif tab=='lights' then for _,id in ipairs({'lightGlobal','PointLight','SpotLight','SurfaceLight'}) do self:category(id) end
+ elseif tab=='custom' then self:custom()
+ elseif tab=='sky' then self:skyLibrary()
+ elseif Schema.groups[tab] then
+  self:category(tab)
+  if tab=='settings' then
+   self:button(self.body,'Сохранить сессию сейчас',function() self.app:persist(true) end,true)
+   self:button(self.body,'Отменить последнее изменение',function() self.app:undo(); self:show('settings') end,true)
+  elseif tab=='performance' then
+   self:text('FPS и время кадра показаны в строке состояния. Число частиц — верхняя оценка Rate × Lifetime; внутренний счётчик GPU недоступен.')
+   self:text('Крупные слои прозрачного тумана и тени от множества ламп дороги для GPU. Качество не снижается автоматически.')
+   self:text('Недоступные свойства / ошибки API',17)
+   local any=false; for k,v in pairs(self.app.scene.state.unsupported) do any=true; self:text(k..': '..v) end
+   if not any then self:text('Ошибок записи пока не зарегистрировано. Это не подтверждение визуального результата.') end
+  end
+ end
+end
+function UI:createDecor()
+ self.vignette={}
+ for i=1,4 do
+  local f=make('Frame',{BackgroundColor3=Color3.new(0,0,0),BorderSizePixel=0,Visible=false,Active=false},self.decor)
+  local vertical=i<=2
+  f.Size=vertical and UDim2.new(0.22,0,1,0) or UDim2.new(0.56,0,0.22,0)
+  f.Position= i==1 and UDim2.fromScale(0,0) or (i==2 and UDim2.fromScale(0.78,0) or (i==3 and UDim2.fromScale(0.22,0) or UDim2.fromScale(0.22,0.78)))
+  make('UIGradient',{Rotation=i==1 and 0 or (i==2 and 180 or (i==3 and 90 or 270)),Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0),NumberSequenceKeypoint.new(1,1)})},f)
+  table.insert(self.vignette,f)
+ end
+ self.grain={}; self.drops={}
+ for i=1,80 do local f=make('Frame',{Size=UDim2.fromOffset(2,2),BorderSizePixel=0,BackgroundColor3=i%2==0 and Color3.new(1,1,1) or Color3.new(0,0,0),Visible=false},self.decor); self.grain[i]=f end
+ for i=1,12 do local f=make('Frame',{Size=UDim2.fromOffset(3,12+i%4*5),BackgroundColor3=colors.accent,BackgroundTransparency=0.82,BorderSizePixel=0,Visible=false},self.decor); round(f,5); self.drops[i]=f end
+end
+function UI:step(dt)
+ self.decorClock=(self.decorClock or 0)+dt
+ local c=self.app.current; local active=self.app.enabled
+ for _,f in ipairs(self.vignette) do f.Visible=active and c.post.Vignette; f.BackgroundTransparency=1-c.post.VignetteIntensity end
+ self.grainClock=(self.grainClock or 0)+dt
+ if self.grainClock>=0.12 then
+  self.grainClock=0
+  for _,f in ipairs(self.grain) do f.Visible=active and c.post.Grain; if f.Visible then f.Position=UDim2.fromScale(math.random(),math.random()); f.BackgroundTransparency=1-c.post.GrainIntensity end end
+ end
+ for i,f in ipairs(self.drops) do
+  f.Visible=active and c.weather.Enabled and c.weather.Mode=='Rain' and c.weather.ScreenDrops and self.app.spatial.outdoors==true
+  if f.Visible then f.Position=UDim2.fromScale((i*0.61803)%1,(self.decorClock*0.17+i*0.312)%1) end
+ end
+end
+function UI:destroy()
+ self:clearPage(); for _,c in ipairs(self.connections) do c:Disconnect() end; self.connections={}; self.gui:Destroy()
+end
+return UI
