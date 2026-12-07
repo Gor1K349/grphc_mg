@@ -232,6 +232,7 @@ check(not testLamp.Shadows and testLamp.Enabled and MOCK.lighting.GlobalShadows=
 control(ui.gui,'Лампа · ВКЛ').Activated:Fire()
 check(not testLamp.Enabled,'lamp brightness control comparison')
 local field=ui.gui:FindFirstChild('ShadowProbeControls'):FindFirstChildOfClass('TextBox')
+check(field.Text:find('ShadowProbe 2',1,true) and field.Text:find('priority=',1,true),'report identifies fixture and lighting priority')
 check(field.Text:find('light:on/shadow:on > light:on/shadow:off > light:off/shadow:off',1,true),'report records A/B history')
 control(ui.gui,'Закрыть тест').Activated:Fire()
 check(not probe.Parent and ui.window.Visible and not ui.closeProbe,'closing cleans fixture and restores UI')

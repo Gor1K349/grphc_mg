@@ -35,14 +35,14 @@ function Probe.open(gui,worldParent,onClose)
    p.Parent=root
    return p
   end
-  part('Матовый экран',0,0,-20,Vector3.new(16,10,0.4),Color3.fromRGB(160,160,160))
-  local blocker=part('Заслонка',0,0,-17,Vector3.new(1.6,3,0.5),Color3.fromRGB(62,64,66))
-  local mount=part('Лампа',-4,1,-12,Vector3.new(0.4,0.4,0.4),Color3.fromRGB(255,214,157))
+  part('Матовый экран',0,0,-26,Vector3.new(22,12,0.4),Color3.fromRGB(145,145,145))
+  local blocker=part('Заслонка',-2,0,-21,Vector3.new(4.5,4.5,4.5),Color3.fromRGB(62,64,66))
+  local mount=part('Лампа',-7,1,-15,Vector3.new(0.4,0.4,0.4),Color3.fromRGB(255,214,157))
   mount.CastShadow=false
   local lamp=Instance.new('PointLight')
   lamp.Color=mount.Color
-  lamp.Brightness=6
-  lamp.Range=20
+  lamp.Brightness=2
+  lamp.Range=24
   lamp.Shadows=true
   lamp.Parent=mount
 
@@ -70,12 +70,12 @@ function Probe.open(gui,worldParent,onClose)
    local state=(lamp.Enabled and 'light:on' or 'light:off')..(lamp.Shadows and '/shadow:on' or '/shadow:off')
    if history[#history]~=state then
     table.insert(history,state)
-    if #history>8 then table.remove(history,1) end
+    if #history>4 then table.remove(history,1) end
    end
-   box.Text=string.format('ShadowProbe 1 | place=%s | style=%s | quality=%s | global=%s | caster=%s | brightness=%g | range=%g | %s',
+   box.Text=string.format('ShadowProbe 2 | place=%s | style=%s | quality=%s | priority=%s | global=%s | caster=%s | brightness=%g | range=%g | %s',
     tostring(game.PlaceId),read(function() return lighting.LightingStyle.Name end),
     read(function() return UserSettings():GetService('UserGameSettings').SavedQualityLevel.Name end),
-    tostring(lighting.GlobalShadows),tostring(blocker.CastShadow),lamp.Brightness,lamp.Range,table.concat(history,' > '))
+    read(function() return lighting.PrioritizeLightingQuality end),tostring(lighting.GlobalShadows),tostring(blocker.CastShadow),lamp.Brightness,lamp.Range,table.concat(history,' > '))
   end
   local function button(i,title,action)
    local b=Instance.new('TextButton')

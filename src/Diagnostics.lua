@@ -8,8 +8,8 @@ function D.report(app)
  add('Текущее время игры',string.format('%.2f',L.ClockTime))
  local style=read(L,'LightingStyle'); local name=style and style.Name or 'недоступен для чтения'
  add('LightingStyle игры',name)
- if name~='Realistic' then add('Тени ламп','Режим Realistic не подтверждён. Shadows/CastShadow запрашиваются, но движок может не рисовать локальные тени. Режим задаёт автор игры в Studio.') end
- add('GlobalShadows',read(L,'GlobalShadows')); add('Приоритет качества освещения',read(L,'PrioritizeLightingQuality') or 'выключен / недоступен')
+ if name~='Realistic' then add('Тени ламп','Видимость силуэтов от ламп зависит от LightingStyle, PrioritizeLightingQuality и качества клиента. Проверка: Тени → Проверить тень лампы · A/B.') end
+ add('GlobalShadows',read(L,'GlobalShadows')); add('Приоритет качества освещения',tostring(read(L,'PrioritizeLightingQuality')))
  local count,shadowed,casters=0,0,0
  for light in pairs(scene.lightIndex) do if light.Parent then count=count+1; if light.Enabled and light.Shadows then shadowed=shadowed+1 end end end
  for o in pairs(scene.index) do if o.Parent and o:IsA('BasePart') and o.CastShadow then casters=casters+1 end end
