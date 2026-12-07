@@ -20,7 +20,7 @@ function UI.new(app)
  round(self.window,14); make('UIStroke',{Color=Color3.fromRGB(64,85,107),Thickness=1,Transparency=0.2},self.window)
  make('UIGradient',{Color=ColorSequence.new(colors.panel,colors.bg),Rotation=35},self.window)
  self.top=make('Frame',{Size=UDim2.new(1,0,0,58),BackgroundColor3=colors.panel,BackgroundTransparency=0.1,Active=true},self.window)
- local title=label(self.top,'VISUAL STUDIO  /  VXNQR',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
+ local title=label(self.top,'VISUAL STUDIO 1.1  /  VXNQR',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
  local actions={{'—',function() self:toggleMinimize() end},{'□',function() self:toggleMaximize() end},{'×',function() self.app:quit() end}}
  for i,a in ipairs(actions) do
   local button=self:button(self.top,a[1],a[2],false)
@@ -277,6 +277,7 @@ function UI:skyLibrary()
   self.app.config.skies[name.Text]=Schema.clone(self.app.current.sky); self.app:persist(); self:show('sky')
  end,true)
  self:button(self.body,'Удалить пользовательское небо по имени',function() self.app.config.skies[name.Text]=nil; self.app:persist(); self:show('sky') end,true)
+ self:text('Пустые грани теперь используют встроенное небо. Сгенерированные JPG требуют публикации в Roblox; пока Asset ID не импортированы, они в игру не загружаются.')
  self:category('sky')
 end
 function UI:show(tab)
@@ -292,7 +293,7 @@ function UI:show(tab)
   end end
  elseif tab=='home' then
   self:text('Свет создаёт настроение.',26)
-  self:text('Девять художественных пресетов и отдельное небо. Начни с Morning Serenity, затем настрой картинку под свою карту.')
+  self:text('28 художественных пресетов и отдельное небо. Начни с Morning Serenity, затем настрой картинку под свою карту.')
   self:button(self.body,'Применить Morning Serenity',function() self.app:art('Morning Serenity'); self:show('home') end,true)
   self:button(self.body,'Открыть графические пресеты',function() self:show('presets') end,true)
   self:button(self.body,'Скрыть окно · эффекты остаются',function() self.hidden=true; self.window.Visible=false end,true)
@@ -309,20 +310,29 @@ function UI:show(tab)
    self:text(p.name,17); self:text(p.description)
    self:button(self.body,'Применить '..p.name,function() self.app:art(p.name); self:status(p.name..' применён') end,true)
   end
- elseif tab=='lights' then for _,id in ipairs({'lightGlobal','PointLight','SpotLight','SurfaceLight'}) do self:category(id) end
+ elseif tab=='lights' then for _,id in ipairs({'lightGlobal','PointLight','SpotLight','SurfaceLight','emissive'}) do self:category(id) end
  elseif tab=='custom' then self:custom()
  elseif tab=='sky' then self:skyLibrary()
  elseif Schema.groups[tab] then
   self:category(tab)
+  if tab=='weather' then self:category('weather2'); self:category('weather3') end
+  if tab=='post' then self:category('rays') end
+  if tab=='shadows' then
+   self:button(self.body,'Включить запрос теней ламп, персонажей и окружения',function()
+    local values=Schema.clone(self.app.current.shadows); values.Enabled=true; values.GlobalShadows=true; values.Artificial=true; values.Characters=true; values.Environment=true
+    self.app:merge('shadows',values); self:show('shadows'); self:status('Запрошены Shadows / CastShadow. Статус рендера: Производительность → Диагностика.')
+   end,true)
+  end
   if tab=='settings' then
+   self:category('timeline'); self:category('dynamics')
    self:button(self.body,'Сохранить сессию сейчас',function() self.app:persist(true) end,true)
    self:button(self.body,'Отменить последнее изменение',function() self.app:undo(); self:show('settings') end,true)
   elseif tab=='performance' then
    self:text('FPS и время кадра показаны в строке состояния. Число частиц — верхняя оценка Rate × Lifetime; внутренний счётчик GPU недоступен.')
    self:text('Крупные слои прозрачного тумана и тени от множества ламп дороги для GPU. Качество не снижается автоматически.')
-   self:text('Недоступные свойства / ошибки API',17)
-   local any=false; for k,v in pairs(self.app.scene.state.unsupported) do any=true; self:text(k..': '..v) end
-   if not any then self:text('Ошибок записи пока не зарегистрировано. Это не подтверждение визуального результата.') end
+   self:text('Диагностика',20)
+   self:button(self.body,'Обновить диагностику',function() self:show('performance') end,true)
+   for _,line in ipairs(self.app:diagnostics()) do self:text(line) end
   end
  end
 end
@@ -350,7 +360,7 @@ function UI:step(dt)
   for _,f in ipairs(self.grain) do f.Visible=active and c.post.Grain; if f.Visible then f.Position=UDim2.fromScale(math.random(),math.random()); f.BackgroundTransparency=1-c.post.GrainIntensity end end
  end
  for i,f in ipairs(self.drops) do
-  f.Visible=active and c.weather.Enabled and c.weather.Mode=='Rain' and c.weather.ScreenDrops and self.app.spatial.outdoors==true
+  f.Visible=active and self.app.spatial.screenRain and self.app.spatial.outdoors==true
   if f.Visible then f.Position=UDim2.fromScale((i*0.61803)%1,(self.decorClock*0.17+i*0.312)%1) end
  end
 end

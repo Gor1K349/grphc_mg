@@ -10,6 +10,7 @@ end
 function typeof(x) return type(x)=='table' and rawget(x,'_type') or type(x) end
 local vectorMT={}
 function vectorMT.__index(v,k)
+ if k=='Unit' then local len=math.sqrt(v.X*v.X+v.Y*v.Y+v.Z*v.Z); return Vector3.new(v.X/len,v.Y/len,v.Z/len) end
  if k=='Magnitude' then return math.sqrt(v.X*v.X+v.Y*v.Y+(v.Z or 0)^2) end
  if k=='Lerp' then return function(a,b,t) return a+(b-a)*t end end
 end
@@ -17,6 +18,7 @@ local function vec(x,y,z,kind) return setmetatable({_type=kind or 'Vector3',X=x 
 function vectorMT.__add(a,b) return vec(a.X+b.X,a.Y+b.Y,a.Z+b.Z,a._type) end
 function vectorMT.__sub(a,b) return vec(a.X-b.X,a.Y-b.Y,a.Z-b.Z,a._type) end
 function vectorMT.__mul(a,b) return vec(a.X*b,a.Y*b,a.Z*b,a._type) end
+function vectorMT.__unm(a) return vec(-a.X,-a.Y,-a.Z,a._type) end
 function vectorMT.__eq(a,b) return a.X==b.X and a.Y==b.Y and a.Z==b.Z end
 Vector3={new=function(x,y,z) return vec(x,y,z) end}; Vector2={new=function(x,y) return vec(x,y,0,'Vector2') end}
 local colorMT={}
@@ -35,7 +37,7 @@ end})
 NumberRange={new=function(a,b) return {Min=a,Max=b or a} end}
 NumberSequenceKeypoint={new=function(t,v) return {Time=t,Value=v} end}
 NumberSequence={new=function(a) return {_type='NumberSequence',data=a} end}
-ColorSequence={new=function(a,b) return {_type='ColorSequence',a=a,b=b} end}
+ColorSequence={new=function(a,b) return {_type='ColorSequence',a=a,b=b,Keypoints={{Value=a}}} end}
 TweenInfo={new=function(...) return {...} end}; RaycastParams={new=function() return {} end}
 local methods={}; local instMT={}; local nextId=0
 local signals={InputBegan=true,InputChanged=true,InputEnded=true,MouseEnter=true,MouseLeave=true,Activated=true,FocusLost=true,ChildAdded=true,DescendantAdded=true,DescendantRemoving=true}
@@ -47,6 +49,8 @@ local function fireAncestor(o,event,child)
 end
 function instMT.__index(o,k)
  if methods[k] then return methods[k] end
+ if k=='CFrame' or k=='WorldCFrame' then return {Position=o.Position,VectorToWorldSpace=function(_,v) return v end,PointToObjectSpace=function(_,v) return v-o.Position end,PointToWorldSpace=function(_,v) return o.Position+v end} end
+ if k=='WorldPosition' then return o.Parent and o.Parent.Position+o.Position or o.Position end
  if k=='AbsoluteSize' then
   if o.ClassName=='ScreenGui' then return Vector2.new(1280,800) end
   local parent=o.Parent; local size=parent and parent.AbsoluteSize or Vector2.new(1280,800)
@@ -75,7 +79,7 @@ function instMT.__newindex(o,k,v)
 end
 Instance={new=function(class)
  nextId=nextId+1
- local defaults={Name=class,ClassName=class,Enabled=true,Visible=true,Size=guiClasses[class] and UDim2.fromOffset(100,30) or Vector3.new(4,1,4),Position=guiClasses[class] and UDim2.new() or Vector3.new(),BackgroundTransparency=0,Text='',Material=Enum.Material.Plastic,Color=Color3.new(1,1,1),Brightness=1,Range=8,Angle=90,Shadows=false,CastShadow=false,Reflectance=0,TintColor=Color3.new(1,1,1),Density=0,Cover=0,Offset=0,Haze=0,Glare=0,Decay=Color3.new(),SkyboxOrientation=Vector3.new(),SunAngularSize=11,MoonAngularSize=11,StarCount=3000,CelestialBodiesShown=true}
+ local defaults={Name=class,ClassName=class,Enabled=true,Visible=true,Size=guiClasses[class] and UDim2.fromOffset(100,30) or Vector3.new(4,1,4),Position=guiClasses[class] and UDim2.new() or Vector3.new(),Transparency=0,Rate=0,LightEmission=0,BackgroundTransparency=0,Text='',Material=Enum.Material.Plastic,Color=Color3.new(1,1,1),Brightness=1,Range=8,Angle=90,Shadows=false,CastShadow=false,Reflectance=0,TintColor=Color3.new(1,1,1),Density=0,Cover=0,Offset=0,Haze=0,Glare=0,Decay=Color3.new(),SkyboxOrientation=Vector3.new(),SunAngularSize=11,MoonAngularSize=11,StarCount=3000,CelestialBodiesShown=true}
  for _,face in ipairs({'Bk','Dn','Ft','Lf','Rt','Up'}) do defaults['Skybox'..face]='rbxasset://textures/sky/sky512_'..string.lower(face)..'.tex' end
  for k in pairs(signals) do defaults[k]=signal() end
  return setmetatable({_type='Instance',_props=defaults,_signals={},_children={},_attrs={},_id=nextId},instMT)
@@ -106,7 +110,7 @@ services.Workspace.CurrentCamera=Instance.new('Camera'); services.Workspace.Curr
 local terrain=services.Workspace.Terrain
 terrain.WaterColor=Color3.fromRGB(20,80,100); terrain.WaterTransparency=0.5; terrain.WaterReflectance=1; terrain.WaterWaveSize=0.15; terrain.WaterWaveSpeed=10
 local lighting=services.Lighting
-lighting.ClockTime=12; lighting.ExposureCompensation=0; lighting.Ambient=Color3.fromRGB(127,127,127); lighting.OutdoorAmbient=lighting.Ambient
+lighting.GetSunDirection=function() return Vector3.new(0.4,0.8,0.2).Unit end; lighting.LightingStyle=Enum.LightingStyle.Realistic; lighting.ClockTime=12; lighting.ExposureCompensation=0; lighting.Ambient=Color3.fromRGB(127,127,127); lighting.OutdoorAmbient=lighting.Ambient
 lighting.ColorShift_Top=Color3.new(); lighting.ColorShift_Bottom=Color3.new(); lighting.EnvironmentDiffuseScale=0; lighting.EnvironmentSpecularScale=0; lighting.GeographicLatitude=40; lighting.GlobalShadows=true; lighting.ShadowSoftness=0.2; lighting.FogStart=0; lighting.FogEnd=100000; lighting.FogColor=Color3.new(1,1,1)
 services.Workspace.Raycast=function(_,origin,direction)
  if direction.Y<0 then return {Position=Vector3.new(origin.X,0,origin.Z),Normal=Vector3.new(0,1,0),Material=Enum.Material.Grass,Instance=terrain} end

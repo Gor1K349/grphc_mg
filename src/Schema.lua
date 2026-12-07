@@ -105,6 +105,61 @@ g=group('settings','Настройки','RightShift — показать/скр�
 b(g,'Smooth','Плавные переходы',true); n(g,'Transition','Длительность перехода, с',0.65,0,4)
 b(g,'ReplacePost','Временно отключать постэффекты игры',true)
 t(g,'Hotkey','Клавиша интерфейса','RightShift'); b(g,'FileStorage','Сохранять JSON через файловое API, если доступно',true)
+-- v1.1 additions preserve old keys and JSON version 1.
+g=S.groups.lightGlobal; b(g,'Enabled','Обрабатывать все типы ламп общими множителями',true)
+g=S.groups.shadows
+b(g,'GradeShadows','Настраивать заполнение теней',false,'Меняет Ambient/диффузное заполнение, не отдельную карту теней. Солнечная яркость, экспозиция и время не меняются.')
+n(g,'Depth','Глубина теней',0.35,0,1); n(g,'Darkness','Темнота теней',0.25,0,0.95)
+n(g,'Contrast','Контраст света / тени',0.25,0,1); c(g,'Tint','Оттенок теней',{135,158,195}); n(g,'TintStrength','Сила оттенка',0.25,0,1)
+g=S.groups.reflection
+n(g,'Specular','Блики окружения',1,0,1); b(g,'Wet','Имитация влажности',false)
+b(g,'AutoWet','Намокание от дождя и высыхание',false); n(g,'WetAmount','Влажность вручную',0.65,0,1)
+n(g,'WetReflectance','Отражения влажной поверхности',0.35,0,0.7); n(g,'WetDarkening','Потемнение влажной поверхности',0.14,0,0.4)
+n(g,'WetSeconds','Время намокания, с',20,1,120,1); n(g,'DrySeconds','Время высыхания, с',120,5,600,1)
+g=S.groups.fog
+b(g,'UrbanSurfaces','Туман над дорогами / бетоном',true)
+e(g,'Distribution','Распределение','Ground',{'Ground','Elevated','Mixed'})
+n(g,'MinAltitude','Минимальная высота облаков над землёй',7,1,100,1)
+n(g,'MaxAltitude','Максимальная высота облаков',25,2,150,1)
+n(g,'Patchiness','Хаотичность распределения',0.65,0,1); n(g,'Seed','Зерно распределения',41,1,9999,1)
+g=S.groups.sky
+b(g,'KeepOnPreset','Сохранять выбранное небо при смене графического пресета',false)
+b(g,'UseOriginalTextures','Сохранять текстуры игры вместо встроенного неба',false)
+g=S.groups.weather
+local modes={'Rain','Drizzle','Downpour','Thunderstorm','Snow','LightSnow','Snowfall','Blizzard','Dust','Sandstorm','Pollen','Leaves','Fireflies','Mist'}
+for _,f in ipairs(g.fields) do if f.key=='Mode' then f.options=modes end end
+n(g,'Lifetime','Время жизни частиц, с',4,0.5,10)
+n(g,'Spread','Разброс движения',12,0,90,1); n(g,'Turbulence','Порывы ветра',0.3,0,1)
+for i=2,3 do
+ local layer=group('weather'..i,'Погода · слой '..i,'Независимый слой. Все слои делят общий бюджет частиц.')
+ for _,f in ipairs(S.groups.weather.fields) do local copy={}; for k,v in pairs(f) do copy[k]=v end; table.insert(layer.fields,copy) end
+end
+g=group('emissive','Свечение → локальный свет','Neon, активные ParticleEmitter, Beam и Trail не дают реального света сами по себе. Создаём рядом декоративные PointLight. Burst-частицы без активного эмиттера определить точно нельзя.')
+b(g,'Enabled','Освещать окружение от свечения',false); b(g,'Neon','Свет от Neon',true)
+b(g,'Particles','Свет от частиц',true); b(g,'Beams','Свет от Beam / Trail',true)
+n(g,'Brightness','Яркость добавленного света',1.6,0,8); n(g,'Range','Радиус света',18,2,60,1)
+n(g,'Radius','Дальность обработки от камеры',120,20,250,5); n(g,'MaxLights','Бюджет дополнительных ламп',16,1,40,1)
+b(g,'Shadows','Запрашивать тени',true); n(g,'UpdateHz','Частота обновления, Гц',8,2,20,1)
+g=group('rays','Световые лучи · имитация','Полупрозрачные Beam с отсечением лучами по геометрии. Это не объёмное рассеивание и не карта теней; эффект может выглядеть плоским с некоторых ракурсов.')
+b(g,'Sun','Пространственные солнечные лучи',false); b(g,'Lights','Пространственные лучи ламп',false)
+n(g,'Count','Бюджет лучей',18,2,48,1); n(g,'Length','Длина луча',45,5,120,1)
+n(g,'Width','Ширина на конце',5,0.2,15); n(g,'Opacity','Непрозрачность',0.08,0,0.4)
+n(g,'Radius','Область солнечных лучей',65,10,150,1); n(g,'UpdateHz','Обновление лучей, Гц',5,1,12,1)
+c(g,'SunColor','Цвет солнечных лучей',{255,238,198}); n(g,'NearFade','Исчезновение около камеры',3,0,10)
+g=group('timeline','День / ночь','Явно управляет ClockTime, пока включён. Пауза удерживает время. Длительности фаз доступны отдельно; скорость умножает ход времени.')
+b(g,'Enabled','Циклическая смена времени',false); b(g,'Paused','Пауза времени',false)
+e(g,'DurationMode','Длительность','Total',{'Total','Phases'})
+n(g,'CycleMinutes','Полный цикл, минут',24,1,240,1); n(g,'DayMinutes','День, минут',12,0.1,120)
+n(g,'NightMinutes','Ночь, минут',8,0.1,120); n(g,'DawnMinutes','Рассвет, минут',2,0.1,60); n(g,'DuskMinutes','Закат, минут',2,0.1,60)
+n(g,'Speed','Скорость времени',1,0.05,20); n(g,'StartTime','Начальное время',6,0,23.983333,1/60)
+b(g,'RangeLoop','Зациклить выбранный промежуток',false); n(g,'RangeStart','Начало промежутка',5,0,23.983333,1/60)
+n(g,'RangeEnd','Конец промежутка',8,0,23.983333,1/60)
+g=group('dynamics','Динамические пресеты','Плавное смешивание двух художественных пресетов. Текстуры Skybox переключаются в середине перехода: настоящий crossfade двух кубических небес обычный Sky не поддерживает.')
+b(g,'Enabled','Анимация атмосферы и погоды',false); b(g,'Paused','Пауза перехода',false)
+e(g,'From','Первый образ','Morning Serenity',{'Morning Serenity'}); e(g,'To','Второй образ','Golden Hour',{'Golden Hour'})
+n(g,'Minutes','Длительность одного перехода, минут',3,0.1,60); b(g,'PingPong','Переход туда / обратно',true)
+b(g,'Lighting','Менять освещение',true); b(g,'Sky','Переключать небо',true); b(g,'Weather','Менять погоду',true)
+n(g,'UpdateHz','Обновление динамического образа, Гц',3,1,6,1)
 function S.defaults()
  local out={}
  for _,id in ipairs(S.order) do out[id]={}; for _,f in ipairs(S.groups[id].fields) do
@@ -144,6 +199,7 @@ function S.validate(input)
      if valid then local ok,keycode=pcall(function() return Enum.KeyCode[v] end); valid=ok and keycode~=nil end
     end
    elseif f.kind=='enum' then for _,x in ipairs(f.options) do if v==x then valid=true end end
+    if id=='dynamics' and (key=='From' or key=='To') then valid=type(v)=='string' and #v>0 and #v<=100 end
    elseif f.kind=='color' then
     valid=type(v)=='table' and #v==3
     if valid then for k,x in pairs(v) do if type(k)~='number' or k<1 or k>3 or not finite(x) or x<0 or x>255 or x%1~=0 then valid=false end end end
@@ -152,6 +208,8 @@ function S.validate(input)
    out[id][key]=S.clone(v)
   end
  end
+ if out.fog.MinAltitude>out.fog.MaxAltitude then return nil,'Минимальная высота больше максимальной' end
+ if out.timeline.RangeLoop and math.abs(out.timeline.RangeEnd-out.timeline.RangeStart)<1/120 then return nil,'Начало и конец промежутка должны различаться' end
  if out.fog.FogEnd<=out.fog.FogStart then return nil,'FogEnd должен быть больше FogStart' end
  return out
 end

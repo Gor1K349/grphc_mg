@@ -4,7 +4,7 @@ local function check(v,message) checks=checks+1; assert(v,message or ('check '..
 check(Schema.validate(Schema.defaults()),'default schema')
 for _,p in ipairs(Presets.art) do check(Schema.validate(p.config),p.name) end
 for _,p in ipairs(Presets.skies) do check(Schema.validate({sky=p.sky}),p.name) end
-check(#Presets.art==9 and #Presets.skies==9)
+check(#Presets.art==28 and #Presets.skies==9)
 check(not Schema.validate({unknown={}})); check(not Schema.validate({lighting={Brightness=0/0}}))
 check(not Schema.validate({fog={Cells=4.5}})); check(not Schema.validate({sky={SkyboxFt='https://example.com/code'}}))
 check(not Schema.validate({fog={FogStart=500,FogEnd=100}})); check(not Schema.validate({post={Bloom='yes'}}))
@@ -31,7 +31,7 @@ for _,f in ipairs({'Bk','Dn','Ft','Lf','Rt','Up'}) do complete.skies[1].assetIds
 check(cfg:importSkies(MOCK.services.HttpService:JSONEncode(complete)),'complete library imported')
 check(cfg.skies.Generated.SkyboxUp=='12345')
 check(not Schema.validate({grading={TintColor={0.1,10,20}}}),'fractional RGB rejected')
-print('PASS schema, nine art + nine sky recipes, ownership, interpolation, import validation, persistence ('..checks..' checks)')
+print('PASS schema, 28 art + nine sky recipes, ownership, interpolation, import validation, persistence ('..checks..' checks)')
 -- Execute the actual bundled entry point with deterministic engine doubles.
 local originalClock=MOCK.lighting.ClockTime
 local lamp=Instance.new('PointLight'); lamp.Brightness=2; lamp.Parent=MOCK.body
@@ -50,7 +50,7 @@ check(lamp.Brightness==3,'base light multiplier'); check(lamp.Shadows==true)
 app:edit('PointLight','Brightness',2)
 for _=1,20 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
 check(lamp.Brightness==4,'no compounding')
-app:edit('PointLight','Enabled',false); check(lamp.Brightness==2,'light restore')
+app:edit('PointLight','Enabled',false); check(lamp.Brightness==2,'light restore'); app:edit('lightGlobal','Enabled',false)
 app:edit('shadows','Artificial',true); MOCK.services.RunService.Heartbeat:Fire(0.1); check(lamp.Shadows,'global artificial shadows')
 app:edit('shadows','Artificial',false); MOCK.services.RunService.Heartbeat:Fire(0.1); check(not lamp.Shadows,'global artificial restore')
 app:edit('shadows','Characters',true); MOCK.services.RunService.Heartbeat:Fire(0.1); check(MOCK.body.CastShadow)
@@ -58,7 +58,7 @@ local newPart=Instance.new('Part'); newPart.Parent=MOCK.body.Parent; MOCK.servic
 app:edit('shadows','Characters',false); MOCK.services.RunService.Heartbeat:Fire(0.1); check(not MOCK.body.CastShadow,'category restore')
 for _,p in ipairs(Presets.art) do app:art(p.name); for _=1,10 do MOCK.services.RunService.Heartbeat:Fire(0.1) end; check(app.enabled,p.name) end
 for _,p in ipairs(Presets.skies) do app:merge('sky',p.sky); check(app.current.sky.Enabled) end
-local sky=Schema.clone(app.current.sky); app:art('Morning Serenity'); check(app.current.sky.Yaw==sky.Yaw,'independent sky')
+app:edit('sky','KeepOnPreset',true); local sky=Schema.clone(app.current.sky); app:art('Morning Serenity'); check(app.current.sky.Yaw==sky.Yaw,'independent sky')
 app:edit('fog','DistanceEnabled',true); for _=1,10 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
 check(MOCK.lighting:FindFirstChildOfClass('Atmosphere')==nil,'distance fog suspends atmosphere')
 app:edit('fog','DistanceEnabled',false); check(MOCK.lighting:FindFirstChildOfClass('Atmosphere')~=nil,'atmosphere restored')
@@ -87,3 +87,110 @@ app2:quit(); check(MOCK.pg:FindFirstChild('VXNQR_VisualStudio')==nil,'shutdown G
 check(next(app2.scene.state.records)==nil and next(app2.scene.index)==nil,'shutdown references cleared')
 local children=MOCK.services.Workspace:GetChildren(); for _,x in ipairs(children) do check(x.Name~='VXNQR_VisualStudio_Decor','decor folder removed') end
 print('PASS bundled lifecycle and UI construction across 18 sections; '..checks..' total assertions')
+-- v1.1 regression and new-module checks: actual bundled entry point, engine doubles.
+local app3=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+app3:disable()
+MOCK.lighting.ClockTime=13.75; MOCK.lighting.Brightness=3.3
+local beforeAmbient=MOCK.lighting.Ambient
+local clockWrites=0
+local spy=MOCK.lighting:GetPropertyChangedSignal('ClockTime'):Connect(function() clockWrites=clockWrites+1 end)
+app3:edit('lightGlobal','Brightness',1.7)
+for _=1,10 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
+check(clockWrites==0 and MOCK.lighting.ClockTime==13.75,'local-light edit from Original must not write time')
+check(MOCK.lighting.Brightness==3.3 and MOCK.lighting.Ambient==beforeAmbient,'local lights do not write global light intensity/fill')
+app3:reset('PointLight'); check(clockWrites==0,'category reset does not apply a complete preset')
+spy:Disconnect()
+app3:edit('shadows','GradeShadows',true); app3:edit('shadows','Darkness',0.7)
+for _=1,10 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
+check(MOCK.lighting.ClockTime==13.75 and MOCK.lighting.Brightness==3.3,'shadow grading does not change sun or time')
+app3:edit('shadows','GradeShadows',false)
+local originalSky=Instance.new('Sky'); originalSky.Name='GameSky'; originalSky.SkyboxFt='rbxassetid://123'; originalSky.Parent=MOCK.lighting
+app3:edit('sky','Enabled',true)
+check(app3.scene.nodes.sky~=originalSky and originalSky.Parent~=MOCK.lighting,'owned sky takes precedence')
+check(app3.scene.nodes.sky.SkyboxFt=='rbxasset://textures/sky/sky512_ft.tex','empty sky has real built-in fallback')
+app3:edit('sky','UseOriginalTextures',true); check(app3.scene.nodes.sky.SkyboxFt=='rbxassetid://123','original texture option')
+app3:edit('sky','UseOriginalTextures',false)
+app3:edit('sky','KeepOnPreset',false); app3:art('Midnight Silver'); check(app3.current.sky.StarCount==4500,'art preset applies its sky')
+app3:edit('sky','KeepOnPreset',true); app3:edit('sky','Yaw',123); app3:art('Cinematic Realism'); check(app3.current.sky.Yaw==123,'manual sky lock survives art presets')
+app3:disable(); check(originalSky.Parent==MOCK.lighting,'original sky restored')
+-- New source effects are prioritised, deduplicated, removed when inactive and capped.
+app3:edit('emissive','Enabled',true); app3:edit('emissive','MaxLights',3)
+local neonParts={}
+for i=1,9 do local p=Instance.new('Part'); p.Material=Enum.Material.Neon; p.Color=Color3.fromRGB(80,110,255); p.Position=Vector3.new(i*6,4,0); p.Parent=MOCK.services.Workspace; neonParts[i]=p end
+for _=1,5 do MOCK.services.RunService.Heartbeat:Fire(0.2) end
+check(#app3.emission.pool==3,'emission lamp budget')
+check(app3.emission.pool[1].light.Shadows and app3.emission.pool[1].light.Brightness==app3.current.emissive.Brightness,'native decorative light settings')
+for _,p in ipairs(neonParts) do p:Destroy() end
+for _=1,5 do MOCK.services.RunService.Heartbeat:Fire(0.2) end
+check(#app3.emission.pool==0,'removed emissive sources leave no lamps')
+local emitterHost=Instance.new('Part'); emitterHost.Position=Vector3.new(0,4,0); emitterHost.Parent=MOCK.services.Workspace
+local ability=Instance.new('ParticleEmitter'); ability.Color=ColorSequence.new(Color3.fromRGB(100,150,255)); ability.Enabled=true; ability.Rate=20; ability.LightEmission=1; ability.Parent=emitterHost
+MOCK.services.RunService.Heartbeat:Fire(0.2); check(#app3.emission.pool==1,'new active particle ability gets decorative light immediately')
+ability.Enabled=false; MOCK.services.RunService.Heartbeat:Fire(0.2); check(#app3.emission.pool==0,'disabled emitter stops light')
+local concrete=Instance.new('Part'); concrete.Material=Enum.Material.Concrete; concrete.Color=Color3.fromRGB(140,140,140); concrete.Position=Vector3.new(0,0,-10); concrete.Parent=MOCK.services.Workspace
+local originalColor=concrete.Color; local originalReflect=concrete.Reflectance
+app3:edit('reflection','Enabled',true); app3:edit('reflection','AutoWet',true); app3:edit('reflection','WetSeconds',1); app3:edit('reflection','DrySeconds',5)
+app3:edit('weather','Mode','Downpour'); app3:edit('weather','Enabled',true)
+for _=1,30 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
+check(app3.scene.wetLevel==1 and concrete.Reflectance>originalReflect,'rain creates wet reflectance')
+check(concrete.Color.R<originalColor.R,'wet surfaces darken')
+app3:edit('weather','Enabled',false)
+for _=1,80 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
+check(app3.scene.wetLevel==0 and concrete.Color==originalColor and concrete.Reflectance==originalReflect,'drying restores original surface')
+-- All 14 weather types, three simultaneous layers, and all fog distributions.
+for mode in pairs(testRequire('Spatial').recipes) do
+ app3:edit('weather','Mode',mode); app3:edit('weather','Enabled',true)
+ for _=1,6 do MOCK.services.RunService.Heartbeat:Fire(0.2) end
+ check(next(app3.faults)==nil,'weather runtime fault: '..mode)
+end
+app3:edit('weather2','Enabled',true); app3:edit('weather2','Mode','Pollen'); app3:edit('weather3','Enabled',true); app3:edit('weather3','Mode','Leaves'); app3:edit('fog','Enabled',true)
+for _,mode in ipairs({'Ground','Elevated','Mixed'}) do
+ app3:edit('fog','Distribution',mode)
+ for _=1,12 do MOCK.services.RunService.Heartbeat:Fire(0.2) end
+ check(app3.spatial.weatherLayers.weather and app3.spatial.weatherLayers.weather2 and app3.spatial.weatherLayers.weather3,'three independent weather layers')
+ check(app3.spatial.estimated<=app3.current.performance.ParticleBudget,'shared steady-state particle budget')
+end
+app3:edit('rays','Sun',true); app3:edit('rays','Lights',true)
+for _=1,12 do MOCK.services.RunService.Heartbeat:Fire(0.2) end
+check(#app3.rays.pool==app3.current.rays.Count and next(app3.faults)==nil,'ray pool runs without module faults')
+local Timeline=testRequire('Timeline'); local timeline=Timeline.new(); local timeConfig=Schema.defaults(); timeConfig.timeline.Enabled=true; timeConfig.timeline.CycleMinutes=1
+check(Schema.validate(timeConfig),'new timeline schema')
+timeline:configure(timeConfig)
+for _=1,600 do timeline:step(0.1) end
+check(math.min(math.abs(timeline.clock-6),24-math.abs(timeline.clock-6))<0.00001,'full time cycle completes')
+timeConfig.timeline.Paused=true; timeline:configure(timeConfig,'timeline'); local paused=timeline.clock; timeline:step(20); check(timeline.clock==paused,'time pause')
+timeConfig.timeline.Paused=false; timeConfig.timeline.RangeLoop=true; timeConfig.timeline.RangeStart=23; timeConfig.timeline.RangeEnd=1; timeConfig.timeline.StartTime=23; timeline:configure(timeConfig,'timeline')
+for _=1,100 do timeline:step(1); check(timeline.clock>=23 or timeline.clock<=1,'wrapped time interval') end
+timeConfig.dynamics.Enabled=true; timeConfig.dynamics.From='Morning Serenity'; timeConfig.dynamics.To='Thunderfront'; timeConfig.dynamics.Minutes=1; timeline:configure(timeConfig,'dynamics')
+local frame=timeline:step(30); check(frame and frame.atmosphere.Density>0.25 and frame.atmosphere.Density<0.43,'interpolated atmosphere')
+local intensity=0; for _,id in ipairs({'weather','weather2','weather3'}) do if frame[id].Enabled then intensity=intensity+frame[id].Intensity end end
+check(intensity>0 and intensity<0.8,'weather fades instead of toggling at midpoint')
+app3:edit('timeline','Enabled',true); app3:edit('timeline','StartTime',7); MOCK.services.RunService.Heartbeat:Fire(1); check(MOCK.lighting.ClockTime>7,'cycle integrated with bundle')
+app3:edit('dynamics','Enabled',true); local historySize=#app3.history
+for _=1,30 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
+check(#app3.history==historySize,'animated frames do not pollute undo history')
+check(next(app3.faults)==nil,'no faults in integrated new modules')
+app3:edit('dynamics','Enabled',false)
+for _=1,10 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
+check(app3.scene.config==app3.current and app3.spatial.config==app3.current,'disabling dynamic preset restores editable base')
+local diagnostic=table.concat(app3:diagnostics(),'\n'); check(diagnostic:find('LightingStyle',1,true) and diagnostic:find('SSR',1,true),'diagnostics includes native renderer limitations')
+app3:disable(); check(#app3.emission.pool==0 and #app3.rays.pool==0 and next(app3.spatial.weatherLayers)==nil,'Original clears all new effects')
+app3:quit(); check(originalSky.Parent==MOCK.lighting and concrete.Color==originalColor,'full shutdown restores originals')
+check(next(app3.emission.index)==nil and #app3.emission.connections==0,'emission index and handlers cleaned')
+print('PASS v1.1 regression, emissions, wet/dry, rays, 14 weather types, 3 layers, timeline and dynamic presets; '..checks..' total assertions')
+
+local app4=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+app4:edit('timeline','Enabled',true); app4:edit('dynamics','Enabled',true)
+MOCK.services.RunService.Heartbeat:Fire(1); app4:disable()
+app4.current.lighting.LockTime=true
+MOCK.lighting.ClockTime=12.25
+local countWrites=0; local clockSpy=MOCK.lighting:GetPropertyChangedSignal('ClockTime'):Connect(function() countWrites=countWrites+1 end)
+local strongLamp=Instance.new('PointLight'); strongLamp.Brightness=100; strongLamp.Range=120; strongLamp.Parent=MOCK.body
+app4:edit('lightGlobal','Brightness',1.3)
+for _=1,20 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
+check(countWrites==0 and MOCK.lighting.ClockTime==12.25,'saved cycle, blend and time lock do not restart from a local-only edit after Original')
+check(#app4.spatial.fog==0 and #app4.rays.pool==0 and app4.scene.nodes.sky==nil,'local edit does not restart unrelated graphical modules')
+check(app4.current.timeline.Enabled and app4.current.dynamics.Enabled,'saved dynamic preferences remain intact')
+check(strongLamp.Brightness==130 and strongLamp.Range==120,'strong native sources are multiplied without default dimming or range loss')
+clockSpy:Disconnect(); app4:quit(); check(strongLamp.Brightness==100,'strong source restores original intensity')
+print('PASS Original isolation with previously enabled cycles; '..checks..' total assertions')
