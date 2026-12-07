@@ -21,7 +21,7 @@ function UI.new(app)
  round(self.window,14); make('UIStroke',{Color=Color3.fromRGB(64,85,107),Thickness=1,Transparency=0.2},self.window)
  make('UIGradient',{Color=ColorSequence.new(colors.panel,colors.bg),Rotation=35},self.window)
  self.top=make('Frame',{Size=UDim2.new(1,0,0,58),BackgroundColor3=colors.panel,BackgroundTransparency=0.1,Active=true},self.window)
- local title=label(self.top,'VISUAL STUDIO 1.1.2  /  VXNQR',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
+ local title=label(self.top,'VISUAL STUDIO 1.1.3  /  VXNQR',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
  local actions={{'—',function() self:toggleMinimize() end},{'□',function() self:toggleMaximize() end},{'×',function() self.app:quit() end}}
  for i,a in ipairs(actions) do
   local button=self:button(self.top,a[1],a[2],false)
@@ -164,7 +164,23 @@ function UI:row(group,f)
  local function set(v)
   local ok,err=self.app:edit(group,f.key,v)
   if not ok then self:status(err); return false end
+  local grade=self.rows.shadowFillToggle
+  if group=='shadows' and grade then
+   local enabled=self.app.current.shadows.GradeShadows
+   grade.Text=enabled and 'ВКЛ' or 'ВЫКЛ'
+   grade.TextColor3=enabled and colors.accent or colors.muted
+  end
   self:status(f.label..' · применено'); return true
+ end
+ if group=='shadows' and f.key=='ShadowSoftness' then
+  local ok,style=pcall(function() return self.app.services.Lighting.LightingStyle end)
+  if ok and style==Enum.LightingStyle.Soft then
+   local note=label(card,'Смягчение краёв доступно в режиме Realistic.',12)
+   note.Position=UDim2.fromOffset(12,30)
+   note.Size=UDim2.new(1,-24,0,30)
+   note.TextColor3=colors.muted
+   return
+  end
  end
  if f.kind=='boolean' then
   local button
@@ -177,6 +193,7 @@ function UI:row(group,f)
   end,true)
   button.Position=UDim2.new(1,-94,0,29); button.Size=UDim2.fromOffset(80,28)
   button.TextColor3=value and colors.accent or colors.muted
+  if group=='shadows' and f.key=='GradeShadows' then self.rows.shadowFillToggle=button end
  elseif f.kind=='enum' then
   local button
   button=self:button(card,tostring(value)..'  ▾',function()

@@ -5,7 +5,7 @@
 ## Запуск одной строкой
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/grphc_mg/main/dist/VisualEnhancementStudio.luau?v=1.1.2"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/grphc_mg/main/dist/VisualEnhancementStudio.luau?v=1.1.3"))()
 ```
 
 Строка предназначена для среды с `loadstring` и `game:HttpGet`. В Roblox Studio эти функции для запуска редактора не нужны: вставь **весь** `dist/VisualEnhancementStudio.luau` в `LocalScript` внутри `StarterPlayer → StarterPlayerScripts`, затем нажми Play. Для модульной разработки есть `default.project.json` (Rojo).

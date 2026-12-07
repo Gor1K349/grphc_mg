@@ -147,11 +147,11 @@ end
 function Scene:composeAmbient(c,sec)
  local L=self.s.Lighting; local sh=c.shadows
  local lighting=self.lightingManaged and c.lighting.Enabled
- if not lighting and not (sh.Enabled and sh.GradeShadows) then self:release('ambientComposite'); return end
+ if not lighting and not sh.GradeShadows then self:release('ambientComposite'); return end
  local ambient=lighting and rgb(c.lighting.Ambient) or self.state:base(L,'Ambient')
  local outdoor=lighting and rgb(c.lighting.OutdoorAmbient) or self.state:base(L,'OutdoorAmbient')
  local diffuse=lighting and c.lighting.EnvironmentDiffuseScale or self.state:base(L,'EnvironmentDiffuseScale')
- if sh.Enabled and sh.GradeShadows then
+ if sh.GradeShadows then
   ambient=multiply(ambient,Color3.new(1,1,1):Lerp(rgb(sh.Tint),sh.TintStrength))
   ambient=ambient:Lerp(Color3.new(0,0,0),sh.Darkness)
   local lum=ambient.R*0.2126+ambient.G*0.7152+ambient.B*0.0722

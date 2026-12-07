@@ -77,9 +77,11 @@ function app:activate(category)
  self.blocked={}; self.faults={} 
  self.dirty=true
 end
+local shadowFillFields={Depth=true,Darkness=true,Contrast=true,Tint=true,TintStrength=true}
 function app:edit(group,key,value)
  local wasDynamic=self.current.dynamics.Enabled
  local nextConfig=Schema.clone(self.current); nextConfig[group][key]=value
+ if group=='shadows' and shadowFillFields[key] then nextConfig.shadows.GradeShadows=true end
  if group=='settings' and key=='Hotkey' then
   local ok,k=pcall(function() return Enum.KeyCode[value] end)
   if not ok or not k or value=='Unknown' then return false,'Неизвестная клавиша Roblox' end

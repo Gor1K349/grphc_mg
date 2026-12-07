@@ -100,10 +100,14 @@ check(clockWrites==0 and MOCK.lighting.ClockTime==13.75,'local-light edit from O
 check(MOCK.lighting.Brightness==3.3 and MOCK.lighting.Ambient==beforeAmbient,'local lights do not write global light intensity/fill')
 app3:reset('PointLight'); check(clockWrites==0,'category reset does not apply a complete preset')
 spy:Disconnect()
-app3:edit('shadows','GradeShadows',true); app3:edit('shadows','Darkness',0.7)
+app3:edit('shadows','Enabled',false)
+app3:edit('shadows','Darkness',0.7)
+check(app3.current.shadows.GradeShadows and not app3.current.shadows.Enabled,'editing fill enables grading independently')
 for _=1,10 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
 check(MOCK.lighting.ClockTime==13.75 and MOCK.lighting.Brightness==3.3,'shadow grading does not change sun or time')
+check(MOCK.lighting.Ambient.R<beforeAmbient.R,'darkness changes native ambient fill')
 app3:edit('shadows','GradeShadows',false)
+check(MOCK.lighting.Ambient==beforeAmbient,'turning fill off restores ambient')
 local originalSky=Instance.new('Sky'); originalSky.Name='GameSky'; originalSky.SkyboxFt='rbxassetid://123'; originalSky.Parent=MOCK.lighting
 app3:edit('sky','Enabled',true)
 check(app3.scene.nodes.sky~=originalSky and originalSky.Parent~=MOCK.lighting,'owned sky takes precedence')
