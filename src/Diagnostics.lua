@@ -14,7 +14,11 @@ function D.report(app)
  for light in pairs(scene.lightIndex) do if light.Parent then count=count+1; if light.Enabled and light.Shadows then shadowed=shadowed+1 end end end
  for o in pairs(scene.index) do if o.Parent and o:IsA('BasePart') and o.CastShadow then casters=casters+1 end end
  add('Существующие лампы / с запросом теней',count..' / '..shadowed); add('CastShadow у объектов в индексе',casters)
- add('Дополнительные лампы свечения',#app.emission.pool..' / '..c.emissive.MaxLights)
+ local emissiveShadowed=0
+ for _,entry in ipairs(app.emission.pool) do
+  if entry.light.Enabled and entry.light.Shadows then emissiveShadowed=emissiveShadowed+1 end
+ end
+ add('Лампы свечения / с запросом теней',#app.emission.pool..' / '..emissiveShadowed)
  if app.emission.config and app.emission.config.Enabled and #app.emission.pool==0 then add('Свечение','Подходящие активные источники поблизости ещё не обнаружены. Neon и эффект должны быть доступны клиенту.') end
  add('Пространственные лучи',#app.rays.pool..' · Beam-имитация, не физическое рассеивание')
  add('Отражения окружения',read(L,'EnvironmentSpecularScale'))
@@ -23,8 +27,7 @@ function D.report(app)
  local sky=scene.nodes.sky
  if sky and sky.Parent==L then
   local builtin=true; for _,face in ipairs({'Bk','Dn','Ft','Lf','Rt','Up'}) do if not string.find(sky['Skybox'..face],'rbxasset://textures/sky/',1,true) then builtin=false end end
-  add('Небо',builtin and 'применён встроенный кубический Skybox Roblox' or 'применены пользовательские текстуры')
-  if builtin then add('Сгенерированные небеса','Не опубликованы в Roblox. Для 54 подготовленных граней нужны Asset ID; встроенное небо не выдаётся за эти изображения.') end
+  add('Небо',builtin and 'классические текстуры Roblox' or 'установлены грани по Asset ID')
   local ok,provider=pcall(function() return game:GetService('ContentProvider') end)
   if ok and provider then
    for _,face in ipairs({'Bk','Dn','Ft','Lf','Rt','Up'}) do

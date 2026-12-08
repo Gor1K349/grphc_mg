@@ -6,7 +6,8 @@ local function interpolate(a,b,t)
  if type(a)=='table' and type(b)=='table' then
   local out={}; for k,v in pairs(a) do out[k]=interpolate(v,b[k],t) end; return out
  end
- return t<0.5 and Schema.clone(a) or Schema.clone(b)
+ if t<0.5 then return Schema.clone(a) end
+ return Schema.clone(b)
 end
 function Timeline.new(skies) return setmetatable({skies=skies or {},clock=6,elapsed=0,blendElapsed=0,acc=0,error=nil},Timeline) end
 function Timeline:configure(c,category)

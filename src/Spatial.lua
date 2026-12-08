@@ -1,6 +1,18 @@
 local Schema=require(script.Parent.Schema)
 local Scene=require(script.Parent.Scene)
 local Spatial={}; Spatial.__index=Spatial
+local smokeTexture='rbxasset://textures/particles/smoke_main.dds'
+local rainTexture='rbxassetid://1822883048' -- Roblox rain streaks used by buildthomas/Rain.
+local mistTexture='rbxassetid://528256032'
+local function assetOr(value,fallback)
+ return value~='' and Schema.asset(value) or fallback
+end
+local function fogAlpha(opacity)
+ return NumberSequence.new({
+  NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(0.3,1-opacity),
+  NumberSequenceKeypoint.new(0.65,1-opacity*0.8),NumberSequenceKeypoint.new(1,1),
+ })
+end
 local recipes={
  Rain={fall=true,speed=1,size=0.7,rate=1},Drizzle={fall=true,speed=0.45,size=0.3,rate=0.55},Downpour={fall=true,speed=1.7,size=0.9,rate=2},Thunderstorm={fall=true,speed=1.6,size=0.9,rate=1.6,storm=true},
  Snow={snow=true,speed=0.16,size=1,rate=0.6},LightSnow={snow=true,speed=0.12,size=0.8,rate=0.3},Snowfall={snow=true,speed=0.22,size=1.5,rate=1.2},Blizzard={snow=true,speed=0.4,size=1.2,rate=1.8,wind=4},
@@ -14,7 +26,7 @@ local function part(parent,name,size)
  local p=Instance.new('Part'); p.Name=name; p.Anchored=true; p.CanCollide=false; p.CanTouch=false; p.CanQuery=false; p.CastShadow=false; p.Transparency=1; p.Size=size; p.Parent=parent; return p
 end
 local function emitter(p)
- local e=Instance.new('ParticleEmitter'); e.Name='Decorative'; e:SetAttribute('VisualStudioOwned',true); e.Enabled=false; e.Rate=0; e.Texture='rbxasset://textures/particles/smoke_main.dds'; e.LightInfluence=0.65; e.WindAffectsDrag=false
+ local e=Instance.new('ParticleEmitter'); e.Name='Decorative'; e:SetAttribute('VisualStudioOwned',true); e.Enabled=false; e.Rate=0; e.Texture=smokeTexture; e.LightInfluence=0.65; e.WindAffectsDrag=false
  e.Shape=Enum.ParticleEmitterShape.Box; e.ShapeStyle=Enum.ParticleEmitterShapeStyle.Volume; e.Parent=p; return e
 end
 local function random(seed) local x=math.sin(seed*12.9898+78.233)*43758.5453; return x-math.floor(x) end
@@ -37,11 +49,14 @@ function Spatial:apply(config)
  while #self.fog<count do local p=part(self.folder,'GroundMist',Vector3.new(12,1,12)); self.fog[#self.fog+1]={p=p,e=emitter(p),valid=false} end
  for i,cell in ipairs(self.fog) do
   local e=cell.e; local layer=(i-1)%f.Layers; local intensity=layer==0 and 1 or f.UpperIntensity
-  e.Lifetime=NumberRange.new(f.Softness*2); e.Color=ColorSequence.new(Scene.rgb(f.Color)); e.Transparency=alpha(f.Density*intensity*0.45)
+  local texture=assetOr(f.Texture,mistTexture)
+  if e.Texture~=texture then e:Clear(); e.Texture=texture end
+  e.Lifetime=NumberRange.new(f.Softness*2); e.Color=ColorSequence.new(Scene.rgb(f.Color)); e.Transparency=fogAlpha(f.Density*intensity*0.52)
+  e.Orientation=Enum.ParticleOrientation.FacingCameraWorldUp; e.LightInfluence=0.3
   e.Size=NumberSequence.new({NumberSequenceKeypoint.new(0,f.CloudSize*0.5),NumberSequenceKeypoint.new(0.5,f.CloudSize),NumberSequenceKeypoint.new(1,f.CloudSize*1.2)})
-  e.Squash=NumberSequence.new(2); e.Speed=NumberRange.new(0)
+  e.Squash=NumberSequence.new(-0.9); e.Speed=NumberRange.new(0)
   local angle=math.rad(f.Direction); e.Acceleration=Vector3.new(math.cos(angle)*f.Speed*0.1,0,math.sin(angle)*f.Speed*0.1)
-  e.Rotation=NumberRange.new(0,360); e.RotSpeed=NumberRange.new(-2,2); e.Rate=math.min(fogBudget/count,6)/(f.Softness*2)
+  e.Rotation=NumberRange.new(-8,8); e.RotSpeed=NumberRange.new(-1,1); e.Rate=math.min(fogBudget/count,9)/(f.Softness*2)
   cell.p.Size=Vector3.new(math.max(4,f.CloudSize*0.5),f.Thickness/f.Layers,math.max(4,f.CloudSize*0.5)); cell.layer=layer
   if not old or old.fog.Distribution~=f.Distribution or old.fog.Seed~=f.Seed then e:Clear(); cell.valid=false; e.Enabled=false end
  end
@@ -51,19 +66,26 @@ function Spatial:apply(config)
   if w.Enabled then
    if not layer then local p=part(self.folder,'Weather_'..id,Vector3.new(60,1,60)); layer={p=p,e=emitter(p)}; self.weatherLayers[id]=layer end
    local r=recipes[w.Mode]; local e=layer.e; local p=layer.p
-   if layer.mode~=w.Mode then e:Clear() end; layer.mode=w.Mode
-   local lifetime=r.fall and math.min(w.Lifetime,3) or w.Lifetime
+   local texture=assetOr(w.Texture,r.fall and rainTexture or (w.Mode=='Mist' and mistTexture or smokeTexture))
+   if layer.mode~=w.Mode or e.Texture~=texture then e:Clear(); layer.mode=w.Mode; e.Texture=texture end
+   local speed=w.Speed*r.speed
+   -- Keep streaks in a short band around the camera instead of drawing rain far below it.
+   local lifetime=r.fall and math.min(w.Lifetime,math.clamp(30/math.max(1,speed),0.3,1.5)) or w.Lifetime
    p.Size=Vector3.new(w.Radius*2,r.fall and 2 or 14,w.Radius*2)
-   e.Texture=w.Texture~='' and Schema.asset(w.Texture) or 'rbxasset://textures/particles/smoke_main.dds'
    e.Lifetime=NumberRange.new(lifetime); e.Rate=math.min(500,w.Rate*w.Intensity*r.rate,self.weatherBudget/(math.max(1,active)*lifetime))
-   e.Speed=NumberRange.new(w.Speed*r.speed,w.Speed*r.speed*1.2)
+   e.Speed=NumberRange.new(speed,speed*1.2)
    e.EmissionDirection=(r.fall or r.snow) and Enum.NormalId.Bottom or Enum.NormalId.Top
    e.Orientation=r.fall and Enum.ParticleOrientation.VelocityParallel or Enum.ParticleOrientation.FacingCamera
-   local spread=(r.fall and 1 or 20)+w.Spread; e.SpreadAngle=Vector2.new(spread,spread)
+   local spread=r.fall and (1+w.Spread*0.25) or (20+w.Spread); e.SpreadAngle=Vector2.new(spread,spread)
    local color=Scene.rgb(w.Color); if r.color then color=color:Lerp(Scene.rgb(r.color),0.75) end
    e.Color=ColorSequence.new(color); e.LightEmission=w.Mode=='Fireflies' and 1 or 0; e.LightInfluence=w.Mode=='Fireflies' and 0 or 0.6
-   e.Size=NumberSequence.new(w.Size*r.size); e.Squash=NumberSequence.new(r.fall and -0.94 or 0)
-   e.Rotation=NumberRange.new(0,w.Mode=='Leaves' and 360 or 0); e.RotSpeed=NumberRange.new(-15,15); e.Transparency=alpha(w.Opacity,0.1)
+   local mist=w.Mode=='Mist'
+   local size=w.Size*r.size
+   e.Size=NumberSequence.new(r.fall and size*(w.Texture=='' and 24 or 4) or size)
+   e.Squash=NumberSequence.new(r.fall and 0.35 or (mist and -0.75 or 0))
+   e.Rotation=NumberRange.new(0,w.Mode=='Leaves' and 360 or 0)
+   e.RotSpeed=(r.fall or mist) and NumberRange.new(0) or NumberRange.new(-15,15)
+   e.Transparency=mist and fogAlpha(w.Opacity*0.65) or alpha(w.Opacity,0.07)
    layer.life=lifetime; layer.enabled=true
    if not old or not old[id].Enabled then e.Enabled=false end
    if w.Lightning or r.storm then storm=true; self.flashInterval=math.min(self.flashInterval,w.LightningInterval) end
@@ -112,7 +134,7 @@ function Spatial:step(dt)
    valid=surface and not ceiling and math.abs(hit.Position.Y-center.Y)<120 and patch>=f.Patchiness*0.3
    local opacity=f.Density*(0.45-f.Irregularity*0.2+patch*f.Irregularity*0.4)*(cell.layer==0 and 1 or f.UpperIntensity)
    local distanceFade=math.clamp((position-center).Magnitude/math.max(8,f.CloudSize),0,1)
-   cell.e.Transparency=alpha(math.clamp(opacity*distanceFade*0.45,0,0.4))
+   cell.e.Transparency=fogAlpha(math.clamp(opacity*distanceFade*0.95,0,0.52))
   end
   if valid then
    if not cell.valid or (cell.p.Position-position).Magnitude>grid then cell.e:Clear() end
@@ -123,7 +145,7 @@ function Spatial:step(dt)
  local roof=self.s.Workspace:Raycast(center,Vector3.new(0,70,0),params); self.outdoors=roof==nil
  for id,layer in pairs(self.weatherLayers) do
   local w=c[id]; local r=recipes[w.Mode]; local position=center+Vector3.new(0,r.air and 0 or 18,0)
-  if (layer.p.Position-position).Magnitude>w.Radius then layer.e:Clear() end
+  if (layer.p.Position-position).Magnitude>w.Radius or (r.fall and layer.e.Enabled and roof) then layer.e:Clear() end
   layer.p.Position=position; layer.e.Enabled=self.outdoors
   local gust=1+math.sin(self.clock*0.71)*w.Turbulence
   local angle=math.rad(w.Direction); local wind=w.Wind*(r.wind or 1)*gust

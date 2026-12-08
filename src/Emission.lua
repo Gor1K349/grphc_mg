@@ -22,21 +22,38 @@ local function emitting(o,v)
  if v.Beams and (o:IsA('Beam') or o:IsA('Trail')) then return o.Enabled and o.LightEmission>0.05 end
  return false
 end
-local function surfacePosition(o,cameraPosition)
- local part=o:IsA('BasePart') and o or (o.Parent and o.Parent:IsA('BasePart') and o.Parent or nil)
- if not part or part.Transparency>=0.98 then return sourcePosition(o) end
- -- An opaque emissive mesh can shadow a lamp placed inside its centre.
- -- Put the cosmetic lamp just outside its camera-facing bounding-box face.
- local rel=part.CFrame:PointToObjectSpace(cameraPosition); local half=part.Size*0.5
- local x,y,z=math.abs(rel.X)/math.max(half.X,0.1),math.abs(rel.Y)/math.max(half.Y,0.1),math.abs(rel.Z)/math.max(half.Z,0.1)
- local offset
- if x>=y and x>=z then offset=Vector3.new((rel.X>=0 and 1 or -1)*(half.X+0.25),0,0)
- elseif y>=z then offset=Vector3.new(0,(rel.Y>=0 and 1 or -1)*(half.Y+0.25),0)
- else offset=Vector3.new(0,0,(rel.Z>=0 and 1 or -1)*(half.Z+0.25)) end
- return part.CFrame:PointToWorldSpace(offset)
+local function lightPosition(entry,cameraPosition,faces)
+ local source=entry.source
+ local host=source
+ while host and not host:IsA('BasePart') do host=host.Parent end
+ if not host or host.Transparency>=0.98 then return entry.pos end
+ local cf=host.CFrame
+ local localPos=cf:PointToObjectSpace(entry.pos)
+ local half=host.Size*0.5
+ if math.abs(localPos.X)>half.X or math.abs(localPos.Y)>half.Y or math.abs(localPos.Z)>half.Z then return entry.pos end
+ local face=faces[source]
+ if face==nil then
+  -- Select a face once. Orbiting the camera must not flip the shadow direction.
+  local view=cf:PointToObjectSpace(cameraPosition)-localPos
+  local x,y,z=math.abs(view.X)/math.max(half.X,0.1),math.abs(view.Y)/math.max(half.Y,0.1),math.abs(view.Z)/math.max(half.Z,0.1)
+  if math.max(x,y,z)<0.001 then face=2
+  elseif x>=y and x>=z then face=view.X>=0 and 1 or -1
+  elseif y>=z then face=view.Y>=0 and 2 or -2
+  else face=view.Z>=0 and 3 or -3 end
+  faces[source]=face
+ end
+ local axis=math.abs(face)
+ local sign=face>0 and 1 or -1
+ local clearance=0.35
+ local offset=Vector3.new(
+  axis==1 and sign*(half.X+clearance) or localPos.X,
+  axis==2 and sign*(half.Y+clearance) or localPos.Y,
+  axis==3 and sign*(half.Z+clearance) or localPos.Z
+ )
+ return cf:PointToWorldSpace(offset)
 end
 function Emission.new(s,scene)
- local self=setmetatable({s=s,scene=scene,index={},pool={},candidates={},urgent={},connections={},acc=0,cursor=1,lights={},errors={}},Emission)
+ local self=setmetatable({s=s,scene=scene,index={},pool={},candidates={},urgent={},connections={},faces=setmetatable({},{__mode='k'}),acc=0,cursor=1,lights={},errors={}},Emission)
  local function add(o)
   if o==s.Workspace.Terrain then return end
   if owned(o,scene.folder) then return end
@@ -44,13 +61,13 @@ function Emission.new(s,scene)
  end
  for o in pairs(scene.emissiveIndex) do add(o) end
  self.connections[1]=s.Workspace.DescendantAdded:Connect(function(o) add(o); if self.index[o] then self.urgent[#self.urgent+1]=o end end)
- self.connections[2]=s.Workspace.DescendantRemoving:Connect(function(o) self.index[o]=nil end)
+ self.connections[2]=s.Workspace.DescendantRemoving:Connect(function(o) self.index[o]=nil; self.faces[o]=nil end)
  return self
 end
 function Emission:configure(c) self.config=c.emissive; self.acc=1 end
 function Emission:clear()
  for _,entry in ipairs(self.pool) do entry.part:Destroy() end
- self.pool={}; self.lights={}; self.pending={}
+ self.pool={}; self.lights={}; self.pending={}; self.faces=setmetatable({},{__mode='k'})
 end
 function Emission:step(dt)
  local v=self.config
@@ -92,11 +109,16 @@ function Emission:step(dt)
   local l=Instance.new('PointLight'); l.Name='DecorativeEmission'; l:SetAttribute('VisualStudioOwned',true); l.Parent=p
   self.pool[#self.pool+1]={part=p,light=l}
  end
- self.lights={}
+ local lights={}
  for i,entry in ipairs(selected) do
-  local lamp=self.pool[i]; lamp.part.Position=surfacePosition(entry.source,center) or entry.pos; lamp.light.Color=entry.color; lamp.light.Brightness=v.Brightness; lamp.light.Range=v.Range; lamp.light.Shadows=v.Shadows; lamp.light.Enabled=true
-  self.lights[#self.lights+1]=lamp.light
+  local lamp=self.pool[i]
+  lamp.part.Position=lightPosition(entry,center,self.faces)
+  lamp.light.Color=entry.color; lamp.light.Brightness=v.Brightness; lamp.light.Range=v.Range
+  lamp.light.Shadows=v.Shadows and v.Brightness>0 and i<=v.MaxShadowLights
+  lamp.light.Enabled=v.Brightness>0
+  lights[i]=lamp.light
  end
+ self.lights=lights
  -- Compact tombstones once a pass ends; no live world traversal.
  if self.cursor>#self.candidates then local list={}; for o in pairs(self.index) do list[#list+1]=o end; self.candidates=list; self.cursor=1 end
 end

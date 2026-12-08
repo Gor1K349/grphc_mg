@@ -100,7 +100,7 @@ function Scene:world(o)
  if o:IsA('Light') then
   local managed=self.managedLights[o.ClassName]
   local artificial=self.shadowManaged and c.shadows.Enabled and c.shadows.Artificial
-  if not managed and not artificial then return end
+  if not managed and not artificial then self.state:release(o,'Shadows'); return end
   local g=c[o.ClassName]
   if g and ((managed and (g.Enabled or c.lightGlobal.Enabled)) or artificial) then
    local id=o.ClassName
@@ -114,8 +114,8 @@ function Scene:world(o)
    else
     for _,key in ipairs({'Brightness','Range','Color','Angle'}) do self.state:release(o,key) end
    end
-   if artificial then self:write(id,o,'Shadows',true)
-   elseif g.Enabled then self:write(id,o,'Shadows',g.Shadows) else self.state:release(o,'Shadows') end
+   if artificial or (managed and g.Enabled) then self:write('lampShadows',o,'Shadows',artificial or g.Shadows)
+   else self.state:release(o,'Shadows') end
   else self.state:releaseObject(o) end
  elseif o:IsA('BasePart') and o~=self.s.Workspace.Terrain then
   local model=o:FindFirstAncestorOfClass('Model'); local character=false
@@ -156,9 +156,9 @@ function Scene:composeAmbient(c,sec)
   ambient=ambient:Lerp(Color3.new(0,0,0),sh.Darkness)
   local lum=ambient.R*0.2126+ambient.G*0.7152+ambient.B*0.0722
   local outer=outdoor.R*0.2126+outdoor.G*0.7152+outdoor.B*0.0722
-  local contrasted=math.max(0,lum-math.max(0,outer-lum)*sh.Contrast)
-  if lum>0.00001 then local ratio=contrasted/lum; ambient=Color3.new(ambient.R*ratio,ambient.G*ratio,ambient.B*ratio) end
-  diffuse=diffuse*(1-sh.Depth*0.65)
+  local ratio=1-sh.Contrast*(0.25+0.5*math.max(0,outer-lum))
+  ambient=Color3.new(ambient.R*ratio,ambient.G*ratio,ambient.B*ratio)
+  diffuse=diffuse*(1-sh.Depth)
  end
  self:write('ambientComposite',L,'Ambient',ambient,sec)
  self:write('ambientComposite',L,'OutdoorAmbient',outdoor,sec)
@@ -177,8 +177,9 @@ function Scene:applySky(v,sec)
   self.nodes.sky=nil; self.skyOriginal=nil; return
  end
  local o=self.nodes.sky
- if not o or not o.Parent then
-  self.skyOriginal=L:FindFirstChildOfClass('Sky')
+ if not o or o.Parent~=L then
+  if o then self:release('sky'); self.created[o]=nil; o:Destroy() end
+  self.skyOriginal=L:FindFirstChildOfClass('Sky') or self.skyOriginal
   o=Instance.new('Sky'); o.Name='VES_Sky'; o:SetAttribute('VisualStudioOwned',true); self.created[o]=true
   self.nodes.sky=o
  end
@@ -227,6 +228,7 @@ function Scene:apply(c,category)
  if wants('shadows') then
   if c.shadows.Enabled then self:write('shadows',L,'GlobalShadows',c.shadows.GlobalShadows); self:write('shadows',L,'ShadowSoftness',c.shadows.ShadowSoftness,sec)
   else self:release('shadows'); self:release('cast') end
+  if not c.shadows.Enabled or not c.shadows.Artificial then self:release('lampShadows') end
  end
  if wants('atmosphere') or wants('fog') then
   self.fogManaged=c.fog.DistanceEnabled

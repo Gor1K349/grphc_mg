@@ -109,21 +109,40 @@ check(MOCK.lighting.Ambient.R<beforeAmbient.R,'darkness changes native ambient f
 app3:edit('shadows','GradeShadows',false)
 check(MOCK.lighting.Ambient==beforeAmbient,'turning fill off restores ambient')
 local originalSky=Instance.new('Sky'); originalSky.Name='GameSky'; originalSky.SkyboxFt='rbxassetid://123'; originalSky.Parent=MOCK.lighting
-app3:edit('sky','Enabled',true)
+local empty=Schema.defaults().sky; empty.Enabled=true
+app3:merge('sky',empty)
 check(app3.scene.nodes.sky~=originalSky and originalSky.Parent~=MOCK.lighting,'owned sky takes precedence')
 check(app3.scene.nodes.sky.SkyboxFt=='rbxasset://textures/sky/sky512_ft.tex','empty sky has real built-in fallback')
 app3:edit('sky','UseOriginalTextures',true); check(app3.scene.nodes.sky.SkyboxFt=='rbxassetid://123','original texture option')
 app3:edit('sky','UseOriginalTextures',false)
 app3:edit('sky','KeepOnPreset',false); app3:art('Midnight Silver'); check(app3.current.sky.StarCount==4500,'art preset applies its sky')
-app3:edit('sky','KeepOnPreset',true); app3:edit('sky','Yaw',123); app3:art('Cinematic Realism'); check(app3.current.sky.Yaw==123,'manual sky lock survives art presets')
+local nightFront=app3.scene.nodes.sky.SkyboxFt
+app3:art('Cinematic Realism')
+check(app3.scene.nodes.sky.SkyboxFt~=nightFront,'art preset changes actual cubemap faces')
+app3:selectSky(Presets.skies[4].sky)
+local pinned=app3.scene.nodes.sky.SkyboxFt
+app3:art('Cinematic Realism')
+check(app3.current.sky.KeepOnPreset and app3.scene.nodes.sky.SkyboxFt==pinned,'manual sky selection survives art presets')
 app3:disable(); check(originalSky.Parent==MOCK.lighting,'original sky restored')
 -- New source effects are prioritised, deduplicated, removed when inactive and capped.
-app3:edit('emissive','Enabled',true); app3:edit('emissive','MaxLights',3)
+app3:enableEmissiveShadows()
+app3:edit('emissive','MaxLights',3); app3:edit('emissive','MaxShadowLights',2)
 local neonParts={}
 for i=1,9 do local p=Instance.new('Part'); p.Material=Enum.Material.Neon; p.Color=Color3.fromRGB(80,110,255); p.Position=Vector3.new(i*6,4,0); p.Parent=MOCK.services.Workspace; neonParts[i]=p end
 for _=1,5 do MOCK.services.RunService.Heartbeat:Fire(0.2) end
 check(#app3.emission.pool==3,'emission lamp budget')
 check(app3.emission.pool[1].light.Shadows and app3.emission.pool[1].light.Brightness==app3.current.emissive.Brightness,'native decorative light settings')
+check(not app3.emission.pool[3].light.Shadows,'extra emitters respect shadow budget')
+local lampPos=app3.emission.pool[1].part.Position
+local camera=MOCK.services.Workspace.CurrentCamera
+local cameraPos=camera.Position
+camera.Position=Vector3.new(13,10,0)
+MOCK.services.RunService.Heartbeat:Fire(0.2)
+local firstSource=neonParts[1].Position
+local kept=false
+for _,lamp in ipairs(app3.emission.pool) do if lamp.part.Position==lampPos then kept=true end end
+check(kept and lampPos~=firstSource,'emissive lamp stays on its original outside face when the camera moves')
+camera.Position=cameraPos
 for _,p in ipairs(neonParts) do p:Destroy() end
 for _=1,5 do MOCK.services.RunService.Heartbeat:Fire(0.2) end
 check(#app3.emission.pool==0,'removed emissive sources leave no lamps')
@@ -147,7 +166,18 @@ for mode in pairs(testRequire('Spatial').recipes) do
  for _=1,6 do MOCK.services.RunService.Heartbeat:Fire(0.2) end
  check(next(app3.faults)==nil,'weather runtime fault: '..mode)
 end
+app3:edit('weather','Mode','Rain')
+local rain=app3.spatial.weatherLayers.weather.e
+check(rain.Texture=='rbxassetid://1822883048' and rain.Squash.data>0,'rain uses a dedicated vertically stretched texture')
+app3:edit('weather','Texture','456')
+check(rain.Texture=='rbxassetid://456','weather supports texture overrides')
+app3:edit('weather','Texture','')
 app3:edit('weather2','Enabled',true); app3:edit('weather2','Mode','Pollen'); app3:edit('weather3','Enabled',true); app3:edit('weather3','Mode','Leaves'); app3:edit('fog','Enabled',true)
+local mist=app3.spatial.fog[1].e
+check(mist.Texture=='rbxassetid://528256032' and mist.Squash.data<0,'ground mist uses a horizontal fog texture')
+app3:edit('fog','Texture','789')
+check(mist.Texture=='rbxassetid://789','ground mist supports texture overrides')
+app3:edit('fog','Texture','')
 for _,mode in ipairs({'Ground','Elevated','Mixed'}) do
  app3:edit('fog','Distribution',mode)
  for _=1,12 do MOCK.services.RunService.Heartbeat:Fire(0.2) end
@@ -169,6 +199,11 @@ timeConfig.dynamics.Enabled=true; timeConfig.dynamics.From='Morning Serenity'; t
 local frame=timeline:step(30); check(frame and frame.atmosphere.Density>0.25 and frame.atmosphere.Density<0.43,'interpolated atmosphere')
 local intensity=0; for _,id in ipairs({'weather','weather2','weather3'}) do if frame[id].Enabled then intensity=intensity+frame[id].Intensity end end
 check(intensity>0 and intensity<0.8,'weather fades instead of toggling at midpoint')
+check(frame.sky.SkyboxFt==Presets.find('Thunderfront').config.sky.SkyboxFt,'dynamic preset switches the cubemap at midpoint')
+timeConfig.sky=Schema.clone(Presets.skies[4].sky); timeConfig.sky.KeepOnPreset=true
+timeline:configure(timeConfig,'sky')
+frame=timeline:step(0.5)
+check(frame.sky.SkyboxFt==timeConfig.sky.SkyboxFt,'dynamic preset respects pinned cubemap')
 app3:edit('timeline','Enabled',true); app3:edit('timeline','StartTime',7); MOCK.services.RunService.Heartbeat:Fire(1); check(MOCK.lighting.ClockTime>7,'cycle integrated with bundle')
 app3:edit('dynamics','Enabled',true); local historySize=#app3.history
 for _=1,30 do MOCK.services.RunService.Heartbeat:Fire(0.1) end

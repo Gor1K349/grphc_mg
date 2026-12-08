@@ -111,6 +111,20 @@ end
 function app:applyDocument(doc,category)
  if category then self:merge(category,doc.config[category]) else self:replace(doc.config,doc.name,doc.description) end
 end
+function app:enableEmissiveShadows()
+ self:snapshot()
+ local nextConfig=Schema.clone(self.current)
+ nextConfig.shadows.Enabled=true; nextConfig.shadows.Artificial=true
+ nextConfig.shadows.Characters=true; nextConfig.shadows.Environment=true
+ nextConfig.emissive.Enabled=true; nextConfig.emissive.Shadows=true
+ self.current=nextConfig; self.name='Custom'
+ self:activate('shadows'); self:activate('emissive')
+end
+function app:selectSky(values)
+ local sky=Schema.clone(values)
+ sky.Enabled=true; sky.KeepOnPreset=true
+ return self:merge('sky',sky)
+end
 function app:art(name)
  for _,p in ipairs(Presets.art) do if p.name==name then
   local c=Schema.clone(p.config)

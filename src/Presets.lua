@@ -25,18 +25,35 @@ for _,r in ipairs(recipes) do
  x.water.Enabled=r[1]=='Mountain Serenity'; x.water.WaterReflectance=0.72
  P.art[#P.art+1]={name=r[1],description=r[2],config=x}
 end
-local names={'Blue Hour','Golden Sunrise','Morning Mist','Mountain Sky','Clear Summer','Overcast','Stormy Sky','Golden Sunset','Starry Night'}
-for i,name in ipairs(names) do
- local x=Schema.defaults().sky; x.Enabled=true; x.Yaw=(i-1)*20
- x.StarCount= name=='Starry Night' and 5000 or (name=='Blue Hour' and 2200 or 0)
- x.SunAngularSize=(name=='Golden Sunrise' or name=='Golden Sunset') and 16 or 11
- if name=='Overcast' or name=='Stormy Sky' then x.Sun=false; x.Moon=false end
- P.skies[#P.skies+1]={name=name,description='Рецепт небесных тел. Фототекстуры: добавь свои 6 Asset ID.',sky=x}
-end
--- These are real built-in Roblox textures, not fabricated published Asset IDs.
 local faces={'Bk','Dn','Ft','Lf','Rt','Up'}
-P.defaultSky={}
-for _,face in ipairs(faces) do P.defaultSky['Skybox'..face]='rbxasset://textures/sky/sky512_'..string.lower(face)..'.tex' end
+-- Face IDs are in Bk, Dn, Ft, Lf, Rt, Up order.
+-- https://github.com/GREATCX/skyboxes/blob/main/skyboxes.md
+-- https://github.com/ZeroTrace-studio/rivals-script/blob/main/skyboxes.json
+-- https://create.roblox.com/docs/tutorials/use-case-tutorials/lighting/enhance-indoor-environments
+-- https://devforum.roblox.com/t/new-studio-template-baseplate-2021/1127446/184
+-- https://devel.deploya.dev/developer.roblox.com/en-us/articles/dynamic-clouds
+local skies={
+ {'Blue Hour','Сумеречный горизонт', {264908339,264907909,264909420,264909758,264908886,264907379}},
+ {'Golden Sunrise','Розовые облака на рассвете', {1417494030,1417494146,1417494253,1417494402,1417494499,1417494643}},
+ {'Morning Mist','Сиреневые облака', {570557514,570557775,570557559,570557620,570557672,570557727}},
+ {'Mountain Sky','Горы и озеро', {6823523318,6823525702,6823482923,6823530023,6823531746,6823528533}},
+ {'Clear Summer','Классическое небо Roblox'},
+ {'Overcast','Пасмурное небо', {6563115135,6563115311,6563115135,6563115135,6563115135,6563114946}},
+ {'Stormy Sky','Серый горизонт для грозы', {6444884337,6444884785,6444884337,6444884337,6444884337,6412503613}},
+ {'Golden Sunset','Тёплый закат', {162001887,161998893,162001897,162001904,162001919,162001926}},
+ {'Starry Night','Ночное небо', {12064107,12064152,12064121,12063984,12064115,12064131}},
+}
+for _,recipe in ipairs(skies) do
+ local name,description,ids=recipe[1],recipe[2],recipe[3]
+ local x=Schema.defaults().sky; x.Enabled=true
+ x.StarCount=name=='Starry Night' and 4500 or (name=='Blue Hour' and 2200 or 0)
+ x.SunAngularSize=(name=='Golden Sunrise' or name=='Golden Sunset') and 16 or 11
+ if name=='Overcast' or name=='Stormy Sky' or name=='Starry Night' then x.CelestialBodiesShown=false end
+ for i,face in ipairs(faces) do
+  x['Skybox'..face]=ids and ('rbxassetid://'..ids[i]) or ('rbxasset://textures/sky/sky512_'..string.lower(face)..'.tex')
+ end
+ P.skies[#P.skies+1]={name=name,description=description,sky=x}
+end
 local extra={
  {'Golden Hour',17.1,2.8,0.1,{111,99,89},{255,214,153},0.21,0.7,0.12,0.16,'',0.25},
  {'Silver Overcast',12,1.4,0.35,{124,136,148},{224,232,240},0.34,2.2,-0.12,0.02,'',0.95},
@@ -75,17 +92,24 @@ for _,r in ipairs(extra) do
  P.art[#P.art+1]={name=r[1],description='Свет, облачность и '..(r[11]~='' and r[11] or 'атмосферная глубина')..' · редактируемый образ',config=x}
 end
 for _,p in ipairs(P.art) do
- p.config.shadows.Artificial=true; p.config.shadows.Characters=true; p.config.shadows.Environment=true
- p.config.sky.Enabled=true
- p.config.sky.StarCount=(p.config.lighting.ClockTime>=20 or p.config.lighting.ClockTime<5) and 4500 or 300
- p.config.sky.Yaw=math.floor(p.config.lighting.ClockTime*15+0.5)%360
- for key,value in pairs(P.defaultSky) do p.config.sky[key]=value end
+ local cfg=p.config
+ cfg.shadows.Artificial=true; cfg.shadows.Characters=true; cfg.shadows.Environment=true
+ local time=cfg.lighting.ClockTime
+ local mode=cfg.weather.Enabled and cfg.weather.Mode or nil
+ local sky
+ if mode=='Thunderstorm' then sky=7
+ elseif time>=22 or time<5 then sky=9
+ elseif mode=='Rain' or mode=='Drizzle' or mode=='Downpour' or cfg.clouds.Cover>=0.8 then sky=6
+ elseif time<8 then sky=2
+ elseif cfg.fog.Enabled then sky=3
+ elseif time>=18 then sky=1
+ elseif time>=16 then sky=8
+ elseif p.name=='Mountain Serenity' then sky=4
+ else sky=5 end
+ cfg.sky=Schema.clone(P.skies[sky].sky)
 end
-for _,p in ipairs(P.skies) do
- for key,value in pairs(P.defaultSky) do p.sky[key]=value end
- p.description='Встроенное небо Roblox; фотографические наборы требуют опубликованных Asset ID.'
-end
-P.names={}; for _,p in ipairs(P.art) do table.insert(P.names,p.name) end
-for _,f in ipairs(Schema.groups.dynamics.fields) do if f.key=='From' or f.key=='To' then f.options=P.names end end
+P.names={}
+for _,p in ipairs(P.art) do P.names[#P.names+1]=p.name end
+for _,field in ipairs(Schema.groups.dynamics.fields) do if field.key=='From' or field.key=='To' then field.options=P.names end end
 function P.find(name) for _,p in ipairs(P.art) do if p.name==name then return p end end end
 return P

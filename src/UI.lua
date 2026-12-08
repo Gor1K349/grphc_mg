@@ -21,7 +21,7 @@ function UI.new(app)
  round(self.window,14); make('UIStroke',{Color=Color3.fromRGB(64,85,107),Thickness=1,Transparency=0.2},self.window)
  make('UIGradient',{Color=ColorSequence.new(colors.panel,colors.bg),Rotation=35},self.window)
  self.top=make('Frame',{Size=UDim2.new(1,0,0,58),BackgroundColor3=colors.panel,BackgroundTransparency=0.1,Active=true},self.window)
- local title=label(self.top,'VISUAL STUDIO 1.1.3  /  VXNQR',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
+ local title=label(self.top,'VISUAL STUDIO 1.1.4  /  VXNQR',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
  local actions={{'—',function() self:toggleMinimize() end},{'□',function() self:toggleMaximize() end},{'×',function() self.app:quit() end}}
  for i,a in ipairs(actions) do
   local button=self:button(self.top,a[1],a[2],false)
@@ -280,13 +280,13 @@ function UI:custom()
 end
 function UI:skyLibrary()
  self:text('Skybox Studio',22)
- self:text('Небо выбирается независимо от художественного пресета. Пока нет собственных текстур, миниатюра показывает встроенную грань Roblox. Это не девять готовых фотографических кубических карт.')
+ self:text('Выбор карточки закрепляет небо. Чтобы снова брать небо из графического пресета, отключи сохранение выбранного неба.')
  local all={}; for _,x in ipairs(Presets.skies) do table.insert(all,x) end
  for _,name in ipairs(sorted(self.app.config.skies)) do table.insert(all,{name=name,sky=self.app.config.skies[name],custom=true,description='Пользовательское небо'}) end
  for _,x in ipairs(all) do
   local card=make('Frame',{Size=UDim2.new(1,0,0,86),BackgroundColor3=colors.panel},self.body); round(card)
   make('ImageLabel',{Position=UDim2.fromOffset(8,8),Size=UDim2.fromOffset(70,70),BackgroundColor3=colors.field,Image=Schema.asset(x.sky.SkyboxFt)~='' and Schema.asset(x.sky.SkyboxFt) or 'rbxasset://textures/sky/sky512_ft.tex'},card)
-  local b=self:button(card,x.name,function() self.app:merge('sky',x.sky); self:show('sky') end,true); b.Position=UDim2.fromOffset(90,8); b.Size=UDim2.new(1,-102,0,30)
+  local b=self:button(card,x.name,function() self.app:selectSky(x.sky); self:show('sky'); self:status(x.name..' · небо закреплено') end,true); b.Position=UDim2.fromOffset(90,8); b.Size=UDim2.new(1,-102,0,30)
   local l=label(card,x.description,11); l.TextColor3=colors.muted; l.Position=UDim2.fromOffset(90,42); l.Size=UDim2.new(1,-102,0,36)
  end
  local library=self:input(self.body,'','Вставь заполненный assets/skies/manifest.json',120); library.MultiLine=true; library.TextYAlignment=Enum.TextYAlignment.Top; library.Font=Enum.Font.Code; library.TextSize=11
@@ -302,7 +302,7 @@ function UI:skyLibrary()
   self.app.config.skies[name.Text]=Schema.clone(self.app.current.sky); self.app:persist(); self:show('sky')
  end,true)
  self:button(self.body,'Удалить пользовательское небо по имени',function() self.app.config.skies[name.Text]=nil; self.app:persist(); self:show('sky') end,true)
- self:text('Пустые грани теперь используют встроенное небо. Сгенерированные JPG требуют публикации в Roblox; пока Asset ID не импортированы, они в игру не загружаются.')
+ self:text('Пустые грани используют классическое небо Roblox. Сгенерированные JPG требуют публикации в Roblox; пока Asset ID не импортированы, они в игру не загружаются.')
  self:category('sky')
 end
 function UI:show(tab)
@@ -361,6 +361,9 @@ function UI:show(tab)
   if tab=='weather' then self:category('weather2'); self:category('weather3') end
   if tab=='post' then self:category('rays') end
   if tab=='shadows' then
+   self:button(self.body,'Включить свет и тени от Neon, частиц и лучей',function()
+    self.app:enableEmissiveShadows(); self:show('shadows')
+   end,true)
    self:button(self.body,'Включить запрос теней ламп, персонажей и окружения',function()
     local values=Schema.clone(self.app.current.shadows); values.Enabled=true; values.GlobalShadows=true; values.Artificial=true; values.Characters=true; values.Environment=true
     self.app:merge('shadows',values); self:show('shadows'); self:status('Запрошены Shadows / CastShadow. Статус рендера: Производительность → Диагностика.')
