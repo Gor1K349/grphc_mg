@@ -20,7 +20,8 @@ function D.report(app)
  end
  add('Лампы свечения / с запросом теней',#app.emission.pool..' / '..emissiveShadowed)
  if app.emission.config and app.emission.config.Enabled and #app.emission.pool==0 then add('Свечение','Подходящие активные источники поблизости ещё не обнаружены. Neon и эффект должны быть доступны клиенту.') end
- add('Пространственные лучи',#app.rays.pool..' · Beam-имитация, не физическое рассеивание')
+ add('Солнечные лучи 3D',app.rays:summary('Sun')); add('Лунные лучи 3D',app.rays:summary('Moon'))
+ add('Лучи ламп',app.rays:summary('Lights'))
  add('Отражения окружения',read(L,'EnvironmentSpecularScale'))
  add('Влажность',string.format('%.0f%%',scene.wetLevel*100))
  add('Отражения','Reflectance/блики окружения не отражают динамически весь мир; SSR/RT/зеркало отсутствуют')

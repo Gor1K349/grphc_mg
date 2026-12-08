@@ -161,8 +161,8 @@ function UI:row(group,f)
  local card=make('Frame',{Size=UDim2.new(1,0,0,h),BackgroundColor3=colors.panel,BackgroundTransparency=0.2},self.body); round(card,9)
  local title=label(card,f.label,13); title.Position=UDim2.fromOffset(12,5); title.Size=UDim2.new(1,-24,0,25)
  if f.note then self:connect(card.MouseEnter,function() self:status(f.note) end,true) end
- local function set(v)
-  local ok,err=self.app:edit(group,f.key,v)
+ local function set(v,immediate)
+  local ok,err=self.app:edit(group,f.key,v,immediate)
   if not ok then self:status(err); return false end
   local grade=self.rows.shadowFillToggle
   if group=='shadows' and grade then
@@ -203,7 +203,7 @@ function UI:row(group,f)
  elseif f.kind=='number' then
   local box=self:input(card,string.format('%.3f',value),'Число'); box.Position=UDim2.new(1,-112,0,4); box.Size=UDim2.fromOffset(99,28)
   title.Size=UDim2.new(1,-130,0,26)
-  local track=make('TextButton',{Text='',AutoButtonColor=false,BackgroundColor3=colors.field,Position=UDim2.fromOffset(14,51),Size=UDim2.new(1,-28,0,7)},card); round(track,4)
+  local track=make('TextButton',{Name=f.key..'Slider',Text='',AutoButtonColor=false,BackgroundColor3=colors.field,Position=UDim2.fromOffset(14,51),Size=UDim2.new(1,-28,0,7)},card); round(track,4)
   local fill=make('Frame',{BackgroundColor3=colors.accent,BorderSizePixel=0,Size=UDim2.fromScale((value-f.min)/(f.max-f.min),1)},track); round(fill,4)
   local knob=make('Frame',{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale((value-f.min)/(f.max-f.min),0.5),Size=UDim2.fromOffset(13,13),BackgroundColor3=colors.text,BorderSizePixel=0},track); round(knob,7)
   local pending=value
@@ -211,17 +211,24 @@ function UI:row(group,f)
   self:connect(track.InputBegan,function(input)
    if input.UserInputType~=Enum.UserInputType.MouseButton1 then return end
    self.app:beginGesture()
-   local last=0
+   local last=-math.huge
+   local applied=self.app.current[group][f.key]
+   local function applyPending()
+    if pending~=applied or (group=='shadows' and self.app.shadowCompareOriginal) then
+     if set(pending,true) then applied=pending end
+    end
+   end
    self.slider=function(x)
     local a=math.clamp((x-track.AbsolutePosition.X)/math.max(1,track.AbsoluteSize.X),0,1)
     pending=math.clamp(math.floor((f.min+a*(f.max-f.min))/f.step+0.5)*f.step,f.min,f.max)
     paint(pending)
-    if os.clock()-last>0.065 then set(pending); last=os.clock() end
+    local now=os.clock()
+    if now-last>0.065 then applyPending(); last=now end
    end
-   self.sliderFinish=function() set(pending); self.app:endGesture() end
+   self.sliderFinish=function() applyPending(); paint(self.app.current[group][f.key]); self.app:endGesture() end
    self.slider(input.Position.X)
   end,true)
-  self:connect(box.FocusLost,function() local v=tonumber(box.Text); if v and set(v) then paint(v) else paint(self.app.current[group][f.key]) end end,true)
+  self:connect(box.FocusLost,function() local v=tonumber(box.Text); if v and set(v,true) then paint(v) else paint(self.app.current[group][f.key]) end end,true)
  elseif f.kind=='color' then
   local swatch=make('Frame',{Position=UDim2.fromOffset(12,34),Size=UDim2.fromOffset(32,28),BackgroundColor3=Color3.fromRGB(value[1],value[2],value[3])},card); round(swatch,6)
   local box=self:input(card,string.format('#%02X%02X%02X',value[1],value[2],value[3]),'#RRGGBB'); box.Position=UDim2.fromOffset(53,34); box.Size=UDim2.fromOffset(105,28)
@@ -349,13 +356,24 @@ function UI:show(tab)
  elseif tab=='sky' then self:skyLibrary()
  elseif Schema.groups[tab] then
   if tab=='shadows' then
+   self.shadowLabel=self:text('')
+   self:updateShadowReadout()
+   self:button(self.body,'Применить весь пресет · HDR Contrast',function()
+    self.app:art('HDR Contrast'); self:show('shadows')
+    self:status('HDR Contrast · полный пресет применён')
+   end,true)
+   self:button(self.body,'Сравнить коррекцию теней · A/B',function()
+    local _,message=self.app:compareShadows()
+    self:updateShadowReadout(); self:status(message)
+   end,true)
    self:button(self.body,'Настроить только тени · HDR Contrast',function()
     local values=Schema.clone(self.app.current.shadows)
     local hdr=Presets.find('HDR Contrast').config.shadows
-    for _,key in ipairs({'Enabled','GlobalShadows','GradeShadows','ShadowSoftness','Depth','Darkness','Contrast','Tint','TintStrength','Saturation','OutdoorLift'}) do
+    for _,key in ipairs({'Enabled','GlobalShadows','GradeShadows','ShadowSoftness','Depth','Darkness','Contrast','Tint','TintStrength','Saturation','OutdoorLift','SoftContrast'}) do
      values[key]=Schema.clone(hdr[key])
     end
-    self.app:merge('shadows',values); self:show('shadows')
+    self.app:merge('shadows',values,true); self:show('shadows')
+    self:status('HDR Contrast · коррекция теней применена')
    end,true)
    self:button(self.body,'Проверить тень лампы · A/B',function()
     if self.closeProbe then self.closeProbe() end
@@ -372,6 +390,14 @@ function UI:show(tab)
      self.app:merge('grading',grade.config); self:show('grading'); self:status(grade.name..' · применён')
     end,true)
    end
+  end
+  if tab=='fog' then
+   self:button(self.body,'Расширить приземный туман',function()
+    local fog=Schema.clone(self.app.current.fog)
+    fog.Enabled=true; fog.LayerGround=true; fog.Radius=620; fog.Cells=80
+    fog.CloudSize=math.max(36,fog.CloudSize); fog.FarGrowth=0.9
+    self.app:merge('fog',fog,true); self:show('fog')
+   end,true)
   end
   self:category(tab)
   if tab=='weather' then self:category('weather2'); self:category('weather3') end
@@ -390,7 +416,7 @@ function UI:show(tab)
     post.NearIntensity=0.42; post.FarIntensity=0.66
     self.app:merge('post',post); self:show('post')
    end,true)
-   self:category('camera'); self:category('rays')
+   self:category('camera'); self.rayLabel=self:text(''); self:updateRayReadout(); self:category('rays')
   end
   if tab=='shadows' then
    self:button(self.body,'Включить свет и тени от Neon, частиц и лучей',function()
@@ -542,8 +568,50 @@ function UI:updateScreenParticles(post,active)
  self.screenCount=count>0 and count or nil
  self.screenStyle=post.ScreenParticles
 end
+function UI:updateShadowReadout()
+ local label=self.shadowLabel
+ if not label or not label.Parent then return end
+ local app=self.app
+ local lighting=app.services.Lighting
+ local ambient,outdoor=lighting.Ambient,lighting.OutdoorAmbient
+ local effect=app.scene.nodes.shadowContrast
+ local function rgb(c)
+  return string.format('%d/%d/%d',math.floor(c.R*255+0.5),math.floor(c.G*255+0.5),math.floor(c.B*255+0.5))
+ end
+ local mode
+ if not app.enabled then mode='Original'
+ elseif app.shadowCompareOriginal then mode='A · коррекция выключена для сравнения'
+ elseif app.current.shadows.GradeShadows then
+  mode=effect and effect.Enabled and 'B · заполнение + экранный контраст Soft' or 'B · заполнение Roblox'
+ else mode='Коррекция теней выключена' end
+ local text=string.format('%s\nСвет в тени RGB %s · снаружи %s · диффузный %.2f',mode,rgb(ambient),rgb(outdoor),lighting.EnvironmentDiffuseScale)
+ if label.Text~=text then label.Text=text end
+end
+function UI:updateRayReadout()
+ local label=self.rayLabel
+ if not label or not label.Parent then return end
+ local app=self.app; local rays=app.rays
+ local sunRays=app.scene.nodes.rays
+ local native='выкл'
+ if app.enabled and sunRays and sunRays.Enabled then
+  native=string.format('вкл · сила %.2f · размах %.2f',sunRays.Intensity or 0,sunRays.Spread or 0)
+ end
+ local text
+ if app.enabled then
+  text=string.format('Экранные лучи Roblox · %s\nСолнце 3D · %s   Луна 3D · %s',native,rays:summary('Sun'),rays:summary('Moon'))
+ else text='Original · эффекты выключены' end
+ if label.Text~=text then label.Text=text end
+end
 function UI:step(dt)
  if self.releaseCanvas then self.releaseCanvas=false; self.body.CanvasSize=UDim2.new() end
+ if self.shadowLabel and self.shadowLabel.Parent then
+  self.shadowReadoutClock=(self.shadowReadoutClock or 0)+dt
+  if self.shadowReadoutClock>=0.16 then self.shadowReadoutClock=0; self:updateShadowReadout() end
+ end
+ if self.rayLabel and self.rayLabel.Parent then
+  self.rayReadoutClock=(self.rayReadoutClock or 0)+dt
+  if self.rayReadoutClock>=0.20 then self.rayReadoutClock=0; self:updateRayReadout() end
+ end
  if self.skyStatus and self.skyStatus.Parent then
   local job=self.app.scene.skySelection
   local status=''

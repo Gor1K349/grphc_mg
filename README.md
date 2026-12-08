@@ -7,19 +7,27 @@
 **Classic** использует 28 графических пресетов и небо из 1.1.3. Настройки облаков взяты из 1.1.6. Настройки сохраняются отдельно от текущей сборки.
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/grphc_mg/visuals-1.1.9/dist/VisualEnhancementStudio.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/grphc_mg/visuals-1.1.10/dist/VisualEnhancementStudio.luau"))()
 ```
 
 **Current** использует пресеты и небо из 1.1.6. Обе сборки используют общий движок эффектов.
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/grphc_mg/visuals-1.1.9/current/VisualEnhancementStudio.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/grphc_mg/visuals-1.1.10/current/VisualEnhancementStudio.luau"))()
 ```
 
 Строка предназначена для среды с `loadstring` и `game:HttpGet`. В Roblox Studio эти функции для запуска редактора не нужны: вставь **весь** `dist/VisualEnhancementStudio.luau` в `LocalScript` внутри `StarterPlayer → StarterPlayerScripts`, затем нажми Play. Для модульной разработки есть `default.project.json` (Rojo).
 
 Potassium здесь не запускался. Архив содержит EXE, три runtime-DLL и ярлыки, без документации Luau API. Совместимость с конкретной версией Potassium не подтверждена. Скрипт использует обычные объекты Roblox, не скрывает свою работу и не обходит античит. Отсутствие санкций при использовании инжектора не гарантируется. См. [отчёт](docs/COMPATIBILITY.md).
 
+
+## Тени и охват погоды в 1.1.10
+
+Числовые ползунки применяются сразу при перетаскивании. В **Тенях** есть два варианта HDR Contrast, сравнение A/B и фактические значения фонового света Roblox. В режиме Soft можно усиливать тёмные участки через отдельную экранную коррекцию.
+
+Радиус приземного тумана достигает 900 студов. Настраиваются размер дальних клубов, границы слоя, вертикальный поиск поверхности и число облаков, проверяемых за проход. Радиус дождя достигает 260 студов. Оба эффекта следуют за камерой, а число частиц ограничено выбранным бюджетом.
+
+В **Постобработке** экранные солнечные лучи Roblox отделены от пространственных лучей. Для солнца и луны можно независимо включить 3D-лучи, настроить цвет и силу и увидеть состояние источника.
 
 ## HDR Contrast и камера в 1.1.9
 

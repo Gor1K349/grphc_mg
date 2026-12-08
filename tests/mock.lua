@@ -131,6 +131,7 @@ services.Workspace.CurrentCamera=Instance.new('Camera'); services.Workspace.Curr
 local terrain=services.Workspace.Terrain
 terrain.WaterColor=Color3.fromRGB(20,80,100); terrain.WaterTransparency=0.5; terrain.WaterReflectance=1; terrain.WaterWaveSize=0.15; terrain.WaterWaveSpeed=10
 local lighting=services.Lighting
+lighting.GetMoonDirection=function() return Vector3.new(-0.4,-0.8,-0.2).Unit end
 lighting.GetSunDirection=function() return Vector3.new(0.4,0.8,0.2).Unit end; lighting.LightingStyle=Enum.LightingStyle.Realistic; lighting.ClockTime=12; lighting.ExposureCompensation=0; lighting.Ambient=Color3.fromRGB(127,127,127); lighting.OutdoorAmbient=lighting.Ambient
 lighting.ColorShift_Top=Color3.new(); lighting.ColorShift_Bottom=Color3.new(); lighting.EnvironmentDiffuseScale=0; lighting.EnvironmentSpecularScale=0; lighting.GeographicLatitude=40; lighting.GlobalShadows=true; lighting.ShadowSoftness=0.2; lighting.FogStart=0; lighting.FogEnd=100000; lighting.FogColor=Color3.new(1,1,1)
 services.Workspace.BulkMoveTo=function(_,parts,frames,mode)

@@ -52,8 +52,9 @@ function State:step(dt)
    local value
    if typeof(tw.target)=='number' then value=tw.start+(tw.target-tw.start)*a else value=tw.start:Lerp(tw.target,a) end
    r.writing=true
-   local good=pcall(function() o[k]=value end)
-   if good then local _,v=read(o,k); r.last=v else self.tweens[r]=nil end
+   local good,err=pcall(function() o[k]=value end)
+   if good then local _,v=read(o,k); r.last=v
+   else self.tweens[r]=nil; self.unsupported[o.ClassName..'.'..k]=tostring(err) end
    r.writing=false
    if tw.time>=tw.duration then self.tweens[r]=nil end
   end

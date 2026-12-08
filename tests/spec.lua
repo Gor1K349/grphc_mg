@@ -453,3 +453,87 @@ hdrCurrent:quit()
 check(#Presets.grades==15,'15 grading filters')
 for _,grade in ipairs(Presets.grades) do check(Schema.validate({grading=grade.config}),grade.name) end
 print('PASS HDR controls, camera, focus, screen particles, scenes and both presets; '..checks..' total assertions')
+
+local lighting=MOCK.services.Lighting
+local previousStyle=lighting.LightingStyle
+lighting.LightingStyle=Enum.LightingStyle.Soft
+local revised=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+revised:art('HDR Contrast')
+for _=1,20 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
+local effect=revised.scene.nodes.shadowContrast
+check(effect and effect.Enabled and effect.Contrast>0.25,'HDR provides a visible contrast effect on Soft')
+revised.ui:show('shadows')
+local track
+for _,node in ipairs(revised.ui.body:GetDescendants()) do
+ if node.Name=='DarknessSlider' then track=node; break end
+end
+track=assert(track)
+local oldAmbient=lighting.Ambient
+local oldContrast=effect.Contrast
+local queue=revised.scene.queue
+local editInput={UserInputType=Enum.UserInputType.MouseButton1,
+ Position=Vector2.new(track.AbsolutePosition.X+track.AbsoluteSize.X,0)}
+track.InputBegan:Fire(editInput)
+check(revised.current.shadows.Darkness==0.95 and lighting.Ambient.R<oldAmbient.R and effect.Contrast>oldContrast,
+ 'dragging a shadow slider updates native lighting and Soft contrast before Heartbeat')
+check(revised.scene.queue==queue,'moving a shadow tone slider does not rescan the map')
+MOCK.services.UserInputService.InputEnded:Fire(editInput)
+local saved=revised.current.shadows.Darkness
+check(revised:compareShadows() and not effect.Enabled and revised.current.shadows.Darkness==saved,'shadow compare A bypasses without changing settings')
+check(revised:compareShadows() and effect.Enabled and revised.current.shadows.Darkness==saved,'shadow compare B reapplies configured values')
+revised:edit('shadows','SoftContrast',false)
+check(not effect.Enabled and revised.current.shadows.GradeShadows,'Soft contrast can be disabled independently')
+lighting.LightingStyle=previousStyle
+
+revised:merge('fog',{Enabled=true,Radius=900,Cells=140,CellsPerUpdate=18,CloudSize=47,FarGrowth=1.2,ScanAbove=145,SurfaceHeightLimit=340,
+ LayerGround=true,Patchiness=0,NearClearance=0.5,EdgeFade=2})
+revised:merge('weather',{Enabled=true,Mode='Rain',Radius=260,Rate=350,Intensity=1})
+for _=1,18 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
+local fog=revised.spatial.fog
+local cameraPosition=MOCK.services.Workspace.CurrentCamera.CFrame.Position
+check(#fog==140 and fog[140].valid and (fog[140].p.Position-cameraPosition).Magnitude>750 and fog[140].cloudSize>fog[1].cloudSize,
+ 'wide fog evaluates far cells and grows distant clouds')
+local wideRain=revised.spatial.weatherLayers.weather.rain
+local reached=false
+for _,drop in ipairs(wideRain.drops) do
+ if drop.life and (drop.position-cameraPosition).Magnitude>150 then reached=true end
+end
+check(reached and wideRain.count<=144,'wide rain reaches beyond old cap without raising the drop budget')
+revised:quit()
+print('PASS live shadows, Soft A/B and expanded weather coverage; '..checks..' total assertions')
+
+local rayApp=assert(loadfile(ROOT..'/current/VisualEnhancementStudio.luau'))()
+rayApp:edit('post','SunIntensity',0.44,true)
+rayApp:edit('post','SunSpread',0.30,true)
+local halo=rayApp.scene.nodes.rays
+check(halo.Enabled and halo.Intensity==0.44 and halo.Spread==0.30,'screen sun ray settings write through immediately')
+rayApp:edit('post','SunRays',false)
+check(not halo.Enabled,'screen sun rays can be disabled independently')
+
+local priorSun=lighting.GetSunDirection
+local priorMoon=lighting.GetMoonDirection
+local rayWorld=rayApp.services.Workspace
+local priorRaycast=rayWorld.Raycast
+lighting.GetSunDirection=function() return Vector3.new(0.3,0.8,0.1).Unit end
+lighting.GetMoonDirection=function() return Vector3.new(-0.3,0.8,-0.1).Unit end
+rayWorld.Raycast=function() return nil end
+rayApp:merge('rays',{Sun=true,Moon=true,Count=6,NearFade=0,Opacity=0.2,MoonStrength=1.5})
+MOCK.services.RunService.Heartbeat:Fire(0.24)
+check(rayApp.rays:summary('Sun')=='лучей 3' and rayApp.rays:summary('Moon')=='лучей 3','sun and moon share the ray budget above the horizon')
+local moonBeam
+for _,entry in ipairs(rayApp.rays.pool) do if entry.source=='Moon' then moonBeam=entry.beam; break end end
+check(math.abs(moonBeam.Transparency.data[2].Value-0.7)<0.00001,'moonlight strength reaches its own beams')
+rayApp:edit('rays','Moon',false)
+check(not moonBeam.Enabled and rayApp.rays:summary('Moon')=='выкл','moon switch disables existing beams immediately')
+rayApp:edit('rays','Moon',true)
+lighting.GetSunDirection=function() return Vector3.new(0,-1,0) end
+MOCK.services.RunService.Heartbeat:Fire(0.24)
+check(rayApp.rays:summary('Sun')=='под горизонтом' and rayApp.rays:summary('Moon')=='лучей 6','night hands the available budget to the moon')
+rayWorld.Raycast=function(_,origin,direction)
+ if direction.Y>0 then return {Position=origin+direction*0.5} end
+end
+MOCK.services.RunService.Heartbeat:Fire(0.24)
+check(rayApp.rays:summary('Moon'):find('перекрыты',1,true)~=nil,'moon rays respect overhead geometry')
+lighting.GetSunDirection=priorSun; lighting.GetMoonDirection=priorMoon; rayWorld.Raycast=priorRaycast
+rayApp:quit()
+print('PASS sun and moon ray settings, toggles and occlusion; '..checks..' total assertions')

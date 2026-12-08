@@ -21,7 +21,7 @@ function Rain:destroy()
 end
 function Rain:step(dt,center,workspace,params,w,recipe,budget,color)
  local limit=math.min(144,math.floor(budget))
- local radius=math.min(w.Radius,50)
+ local radius=w.Radius
  if self.center and (center-self.center).Magnitude>radius then self:clear() end
  self.center=center
  while #self.drops>limit do table.remove(self.drops).part:Destroy() end
@@ -55,7 +55,7 @@ function Rain:step(dt,center,workspace,params,w,recipe,budget,color)
    end
    self.credit=self.credit-1
    local theta=math.random()*math.pi*2
-   local distance=radius*math.random()^0.7
+   local distance=radius*math.random()^w.RainNearBias
    local position=center+Vector3.new(math.cos(theta)*distance,4+math.random()*13,math.sin(theta)*distance)
    local jitter=w.Spread*0.045
    local v=velocity+Vector3.new((math.random()-0.5)*jitter,(math.random()-0.5)*speed*0.15,(math.random()-0.5)*jitter)

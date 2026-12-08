@@ -50,15 +50,17 @@ function Spatial:apply(config)
  while #self.fog<count do local p=part(self.folder,'GroundMist',Vector3.new(12,1,12)); self.fog[#self.fog+1]={p=p,e=emitter(p),valid=false} end
  for i,cell in ipairs(self.fog) do
   local e=cell.e; local layer=(i-1)%f.Layers; local intensity=layer==0 and 1 or f.UpperIntensity
+  local size=f.CloudSize*(1+f.FarGrowth*(i-0.5)/count)
+  cell.cloudSize=size
   local texture=assetOr(f.Texture,mistTexture)
   if e.Texture~=texture then e:Clear(); e.Texture=texture end
   e.Lifetime=NumberRange.new(f.Softness*2); e.Color=ColorSequence.new(Scene.rgb(f.Color)); e.Transparency=fogAlpha(f.Density*intensity*0.52); cell.opacity=nil
   e.Orientation=Enum.ParticleOrientation.FacingCameraWorldUp; e.LightInfluence=0.3
-  e.Size=NumberSequence.new({NumberSequenceKeypoint.new(0,f.CloudSize*0.5),NumberSequenceKeypoint.new(0.5,f.CloudSize),NumberSequenceKeypoint.new(1,f.CloudSize*1.2)})
+  e.Size=NumberSequence.new({NumberSequenceKeypoint.new(0,size*0.5),NumberSequenceKeypoint.new(0.5,size),NumberSequenceKeypoint.new(1,size*1.2)})
   e.Squash=NumberSequence.new(-0.9); e.Speed=NumberRange.new(0)
   local angle=math.rad(f.Direction); e.Acceleration=Vector3.new(math.cos(angle)*f.Speed*0.1,0,math.sin(angle)*f.Speed*0.1)
   e.Rotation=NumberRange.new(-8,8); e.RotSpeed=NumberRange.new(-1,1); e.Rate=math.min(fogBudget/count,9)/(f.Softness*2)
-  cell.p.Size=Vector3.new(math.max(4,f.CloudSize*0.5),f.Thickness/f.Layers,math.max(4,f.CloudSize*0.5)); cell.layer=layer
+  cell.p.Size=Vector3.new(math.max(4,size*0.5),f.Thickness/f.Layers,math.max(4,size*0.5)); cell.layer=layer
   if not old or old.fog.Distribution~=f.Distribution or old.fog.Seed~=f.Seed then e:Clear(); cell.valid=false; e.Enabled=false end
  end
  local storm=false; self.flashInterval=60; self.screenRain=false
@@ -140,19 +142,20 @@ function Spatial:step(dt)
  local grid=math.max(8,f.CloudSize*0.6)
  local gridX=math.floor(center.X/grid)*grid
  local gridZ=math.floor(center.Z/grid)*grid
- for _=1,math.min(6,count) do
+ local surfaceRay=Vector3.new(0,-(f.ScanAbove+f.SurfaceHeightLimit+25),0)
+ for _=1,math.min(f.CellsPerUpdate,count) do
   self.cursor=self.cursor%count+1; local i=self.cursor; local cell=self.fog[i]
   local a=i*2.3999632297; local radius=math.sqrt((i-0.5)/count)*f.Radius
   local jitter=(random(i+f.Seed)-0.5)*f.Patchiness*grid*2
   local x=gridX+math.cos(a)*radius+jitter
   local z=gridZ+math.sin(a)*radius-jitter
-  local hit=self.s.Workspace:Raycast(Vector3.new(x,center.Y+45,z),Vector3.new(0,-190,0),params)
+  local hit=self.s.Workspace:Raycast(Vector3.new(x,center.Y+f.ScanAbove,z),surfaceRay,params)
   local valid=false; local position
   if hit and hit.Normal.Y>0.65 and hit.Material~=Enum.Material.Water then
    local mat=hit.Material.Name
    local surface=hit.Instance==self.s.Workspace.Terrain or mat=='Grass' or mat=='LeafyGrass' or mat=='Ground' or mat=='Mud' or mat=='Sand' or mat=='Snow' or (f.UrbanSurfaces and (mat=='Concrete' or mat=='Asphalt' or mat=='Cobblestone' or mat=='Pavement'))
    local patch=random(math.floor(x/grid)*17+math.floor(z/grid)*47+f.Seed)
-   if surface and math.abs(hit.Position.Y-center.Y)<120 and patch>=f.Patchiness*0.3 then
+   if surface and math.abs(hit.Position.Y-center.Y)<f.SurfaceHeightLimit and patch>=f.Patchiness*0.3 then
     local high=f.Distribution=='Elevated' or (f.Distribution=='Mixed' and i%3==0)
     local height=high and (f.MinAltitude+random(i*5+f.Seed)*(f.MaxAltitude-f.MinAltitude)) or f.Height
     local ceiling=self.s.Workspace:Raycast(hit.Position+Vector3.new(0,0.2,0),Vector3.new(0,math.max(60,height+5),0),params)
@@ -161,8 +164,9 @@ function Spatial:step(dt)
      position=hit.Position+Vector3.new(0,height+cell.layer*f.Thickness/f.Layers,0)
      local opacity=f.Density*(0.45-f.Irregularity*0.2+patch*f.Irregularity*0.4)*(cell.layer==0 and 1 or f.UpperIntensity)
      local distance=(position-center).Magnitude
-     local near=math.clamp((distance-f.CloudSize*0.33)/math.max(8,f.CloudSize*0.9),0,1)
-     local far=math.clamp((f.Radius+f.CloudSize-distance)/f.CloudSize,0,1)
+     local near=math.clamp((distance-cell.cloudSize*f.NearClearance)/math.max(8,cell.cloudSize*0.9),0,1)
+     local edge=cell.cloudSize*f.EdgeFade
+     local far=math.clamp((f.Radius+edge-distance)/edge,0,1)
      local distanceFade=near*near*(3-2*near)*far
      local fade=math.clamp(opacity*distanceFade*0.95,0,0.52)
      if cell.opacity~=fade then cell.opacity=fade; cell.e.Transparency=fogAlpha(fade) end

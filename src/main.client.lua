@@ -54,10 +54,12 @@ function app:effective()
  mask('timeline',{'Enabled'},self.timeActive); mask('dynamics',{'Enabled'},self.dynamicActive)
  mask('fog',{'Enabled','DistanceEnabled'},self.spatialActive)
  for _,id in ipairs({'weather','weather2','weather3'}) do mask(id,{'Enabled'},self.spatialActive) end
- mask('emissive',{'Enabled'},self.emissionActive); mask('rays',{'Sun','Lights'},self.raysActive)
+ mask('shadows',{'GradeShadows'},not self.shadowCompareOriginal)
+ mask('emissive',{'Enabled'},self.emissionActive); mask('rays',{'Sun','Moon','Lights'},self.raysActive)
  return out
 end
-function app:activate(category)
+function app:activate(category,immediate)
+ if not category or category=='shadows' then self.shadowCompareOriginal=false end
  local wasEnabled=self.enabled; self.enabled=true
  if not category or category=='timeline' then self.timeActive=true end
  if not category or category=='dynamics' then self.dynamicActive=true end
@@ -65,7 +67,7 @@ function app:activate(category)
  if not category or category=='emissive' then self.emissionActive=true end
  if not category or category=='rays' then self.raysActive=true end
  local runtime=self:effective()
- self.scene:apply(runtime,category)
+ self.scene:apply(runtime,category,immediate)
  if not wasEnabled or not category or category=='fog' or category=='weather' or category=='weather2' or category=='weather3' or category=='performance' then self.spatial:apply(runtime) end
  if not runtime.timeline.Enabled then
   local hadCycle=self.scene.groups.timeCycle~=nil
@@ -78,7 +80,7 @@ function app:activate(category)
  self.dirty=true
 end
 local shadowFillFields={Depth=true,Darkness=true,Contrast=true,Tint=true,TintStrength=true,Saturation=true,OutdoorLift=true}
-function app:edit(group,key,value)
+function app:edit(group,key,value,immediate)
  local wasDynamic=self.current.dynamics.Enabled
  local nextConfig=Schema.clone(self.current); nextConfig[group][key]=value
  if group=='shadows' and shadowFillFields[key] then nextConfig.shadows.GradeShadows=true end
@@ -92,7 +94,7 @@ function app:edit(group,key,value)
  end
  local clean,err=Schema.validate(nextConfig); if not clean then return false,err end
  self:snapshot(); self.current=clean; self.name='Custom'
- if self.enabled or (group~='settings' and group~='performance') then self:activate(group) else self.dirty=true end
+ if self.enabled or (group~='settings' and group~='performance') then self:activate(group,immediate) else self.dirty=true end
  if wasDynamic and group=='dynamics' and key=='Enabled' and not value and self.enabled then
   for _,id in ipairs({'lighting','atmosphere','clouds','fog','grading','post','water','sky'}) do self.scene:apply(self.current,id) end
   self.spatial:apply(self.current)
@@ -103,10 +105,10 @@ function app:replace(config,name,description)
  local clean,err=Schema.validate(config); if not clean then self.ui:status(err); return false end
  self:snapshot(); self.current=clean; self.name=name or 'Custom'; self.description=description or ''; self:activate(); return true
 end
-function app:merge(group,values)
+function app:merge(group,values,immediate)
  local copy=Schema.clone(self.current); copy[group]=Schema.clone(values)
  local clean,err=Schema.validate(copy); if not clean then self.ui:status(err); return false end
- self:snapshot(); self.current=clean; self.name='Custom'; self:activate(group); return true
+ self:snapshot(); self.current=clean; self.name='Custom'; self:activate(group,immediate); return true
 end
 function app:applyDocument(doc,category)
  if category then self:merge(category,doc.config[category]) else self:replace(doc.config,doc.name,doc.description) end
@@ -146,10 +148,20 @@ function app:applyScene(name)
  self.current=c; self.name='Custom'; self.description=''
  for _,id in ipairs(sceneGroups) do self:activate(id) end
 end
+function app:compareShadows()
+ if not self.enabled or not self.current.shadows.GradeShadows then
+  return false,'Сначала включи заполнение теней или примени HDR Contrast'
+ end
+ self.shadowCompareOriginal=not self.shadowCompareOriginal
+ local runtime=self:effective()
+ self.scene:apply(runtime,'shadows',true)
+ self.timeline:configure(runtime,'shadows')
+ return true,self.shadowCompareOriginal and 'A · коррекция теней выключена для сравнения' or 'B · коррекция теней включена'
+end
 function app:diagnostics() return Diagnostics.report(self) end
 function app:reset(category) self:merge(category,Schema.defaults()[category]) end
 function app:disable()
- self.enabled=false; self.timeActive=false; self.dynamicActive=false; self.spatialActive=false; self.emissionActive=false; self.raysActive=false; self.rays:clear(); self.emission:clear(); self.spatial:clear(); self.scene:stop(); self.dirty=true
+ self.enabled=false; self.shadowCompareOriginal=false; self.timeActive=false; self.dynamicActive=false; self.spatialActive=false; self.emissionActive=false; self.raysActive=false; self.rays:clear(); self.emission:clear(); self.spatial:clear(); self.scene:stop(); self.dirty=true
 end
 function app:toggle() if self.enabled then self:disable() else self:activate() end end
 function app:undo()

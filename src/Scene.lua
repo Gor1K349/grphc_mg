@@ -156,8 +156,27 @@ function Scene:world(o)
   else self.state:release(o,'Color') end
  elseif o:IsA('PostEffect') then self:suppress(o) end
 end
+function Scene:applySoftContrast(sh,sec)
+ local active=false
+ if sh.GradeShadows and sh.SoftContrast then
+  local ok,style=pcall(function() return self.s.Lighting.LightingStyle end)
+  active=ok and style==Enum.LightingStyle.Soft
+ end
+ local effect=active and self:ownedEffect('shadowContrast','ColorCorrectionEffect') or self.nodes.shadowContrast
+ if not effect then return end
+ if not active then
+  self:release('shadowContrast')
+  effect.Enabled=false
+  return
+ end
+ self:write('shadowContrast',effect,'Enabled',true)
+ self:write('shadowContrast',effect,'Contrast',sh.Depth*0.17+sh.Darkness*0.28+sh.Contrast*0.48,sec)
+ self:write('shadowContrast',effect,'Brightness',sh.OutdoorLift*0.12-sh.Darkness*0.17,sec)
+ self:write('shadowContrast',effect,'Saturation',(sh.Saturation-1)*0.20,sec)
+end
 function Scene:composeAmbient(c,sec)
  local L=self.s.Lighting; local sh=c.shadows
+ self:applySoftContrast(sh,sec)
  local lighting=self.lightingManaged and c.lighting.Enabled
  if not lighting and not sh.GradeShadows then self:release('ambientComposite'); return end
  local ambient=lighting and rgb(c.lighting.Ambient) or self.state:base(L,'Ambient')
@@ -263,10 +282,15 @@ function Scene:refreshWorld()
  if self.head<=#self.queue then self.refreshRequested=true; return end
  self.queue={}; self.head=1; for o in pairs(self.index) do table.insert(self.queue,o) end
 end
-function Scene:apply(c,category)
+function Scene:apply(c,category,immediate)
+ local oldShadows=self.config and self.config.shadows
+ local s=c.shadows
+ local recalculateCasters=not self.shadowManaged or not oldShadows
+  or oldShadows.Enabled~=s.Enabled or oldShadows.Artificial~=s.Artificial
+  or oldShadows.Characters~=s.Characters or oldShadows.Environment~=s.Environment
  self.config=c; self.active=true
  local L=self.s.Lighting; local T=self.s.Workspace.Terrain
- local sec=c.settings.Smooth and c.settings.Transition or 0
+ local sec=not immediate and c.settings.Smooth and c.settings.Transition or 0
  local function wants(id) return not category or category==id end
  if wants('lighting') then self.lightingManaged=c.lighting.Enabled end
  if wants('camera') then self.cameraManaged=c.camera.Enabled; self:applyFieldOfView() end
@@ -362,7 +386,7 @@ function Scene:apply(c,category)
   else self:release('water') end
  end
  for _,id in ipairs({'PointLight','SpotLight','SurfaceLight','reflection','environment'}) do if wants(id) and not c[id].Enabled then self:release(id) end end
- if not category or wants('shadows') or wants('reflection') or wants('environment') or wants('PointLight') or wants('SpotLight') or wants('SurfaceLight') or wants('lightGlobal') then
+ if not category or (wants('shadows') and recalculateCasters) or wants('reflection') or wants('environment') or wants('PointLight') or wants('SpotLight') or wants('SurfaceLight') or wants('lightGlobal') then
   self.queue={}; self.head=1; for o in pairs(self.index) do table.insert(self.queue,o) end
  end
 end
