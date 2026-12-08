@@ -35,14 +35,15 @@ local faces={'Bk','Dn','Ft','Lf','Rt','Up'}
 local skies={
  {'Blue Hour','Сумеречный горизонт', {264908339,264907909,264909420,264909758,264908886,264907379}},
  {'Golden Sunrise','Розовые облака на рассвете', {1417494030,1417494146,1417494253,1417494402,1417494499,1417494643}},
- {'Morning Mist','Сиреневые облака', {570557514,570557775,570557559,570557620,570557672,570557727}},
+ {'Morning Mist','Светлая дымка', {6444884337,6444884785,6444884337,6444884337,6444884337,6412503613}},
  {'Mountain Sky','Горы и озеро', {6823523318,6823525702,6823482923,6823530023,6823531746,6823528533}},
  {'Clear Summer','Классическое небо Roblox'},
  {'Overcast','Пасмурное небо', {6563115135,6563115311,6563115135,6563115135,6563115135,6563114946}},
- {'Stormy Sky','Серый горизонт для грозы', {6444884337,6444884785,6444884337,6444884337,6444884337,6412503613}},
+ {'Stormy Sky','Тёмный горизонт для грозы', {6563132747,6563132877,6563132747,6563132747,6563132747,6563132641}},
  {'Golden Sunset','Тёплый закат', {162001887,161998893,162001897,162001904,162001919,162001926}},
  {'Starry Night','Ночное небо', {12064107,12064152,12064121,12063984,12064115,12064131}},
 }
+local skyByName={}
 for _,recipe in ipairs(skies) do
  local name,description,ids=recipe[1],recipe[2],recipe[3]
  local x=Schema.defaults().sky; x.Enabled=true
@@ -52,7 +53,7 @@ for _,recipe in ipairs(skies) do
  for i,face in ipairs(faces) do
   x['Skybox'..face]=ids and ('rbxassetid://'..ids[i]) or ('rbxasset://textures/sky/sky512_'..string.lower(face)..'.tex')
  end
- P.skies[#P.skies+1]={name=name,description=description,sky=x}
+ P.skies[#P.skies+1]={name=name,description=description,sky=x}; skyByName[name]=x
 end
 local extra={
  {'Golden Hour',17.1,2.8,0.1,{111,99,89},{255,214,153},0.21,0.7,0.12,0.16,'',0.25},
@@ -91,22 +92,60 @@ for _,r in ipairs(extra) do
  if r[1]=='Autumn Gold' then x.weather2.Enabled=true; x.weather2.Mode='Pollen'; x.weather2.Intensity=0.15 end
  P.art[#P.art+1]={name=r[1],description='Свет, облачность и '..(r[11]~='' and r[11] or 'атмосферная глубина')..' · редактируемый образ',config=x}
 end
+P.grades={
+ {name='Amber Film',description='Медовые света и мягкий контраст.',TintColor={255,230,197},Temperature=6000,Contrast=0.12,Saturation=-0.13,Brightness=0.02},
+ {name='Silver Blue',description='Холодное серебро и приглушённые цвета.',TintColor={215,233,255},Temperature=7500,Contrast=0.16,Saturation=-0.28,Brightness=0.035},
+}
+for i,grade in ipairs(P.grades) do
+ local base=P.art[i==1 and 9 or 2].config
+ local cfg=Schema.clone(base)
+ cfg.grading=Schema.defaults().grading
+ for _,field in ipairs({'TintColor','Temperature','Contrast','Saturation','Brightness'}) do cfg.grading[field]=grade[field] end
+ grade.config=Schema.clone(cfg.grading)
+ cfg.lighting.ClockTime=i==1 and 17.05 or 18.84
+ cfg.lighting.Ambient=i==1 and {103,117,132} or {95,110,136}
+ cfg.lighting.OutdoorAmbient=i==1 and {154,160,168} or {142,156,173}
+ cfg.post.Vignette=true; cfg.post.VignetteIntensity=i==1 and 0.24 or 0.18
+ P.art[#P.art+1]={name=grade.name,description=grade.description,config=cfg}
+end
+local originalSkies={
+ ['Nostalgic Twilight']='Golden Sunset', ['Melancholic Blue']='Overcast',
+ ['Blue Hour']='Blue Hour', ['Soft Blue Hour']='Morning Mist',
+ ['Nostalgic Dawn']='Golden Sunrise', ['Melancholic Twilight']='Starry Night',
+ ['Morning Serenity']='Golden Sunrise', ['Mountain Serenity']='Mountain Sky',
+ ['Cinematic Realism']='Clear Summer',
+}
 for _,p in ipairs(P.art) do
  local cfg=p.config
  cfg.shadows.Artificial=true; cfg.shadows.Characters=true; cfg.shadows.Environment=true
  local time=cfg.lighting.ClockTime
  local mode=cfg.weather.Enabled and cfg.weather.Mode or nil
- local sky
- if mode=='Thunderstorm' then sky=7
- elseif time>=22 or time<5 then sky=9
- elseif mode=='Rain' or mode=='Drizzle' or mode=='Downpour' or cfg.clouds.Cover>=0.8 then sky=6
- elseif time<8 then sky=2
- elseif cfg.fog.Enabled then sky=3
- elseif time>=18 then sky=1
- elseif time>=16 then sky=8
- elseif p.name=='Mountain Serenity' then sky=4
- else sky=5 end
- cfg.sky=Schema.clone(P.skies[sky].sky)
+ local sky=originalSkies[p.name]
+ if not sky then
+  if mode=='Thunderstorm' then sky='Stormy Sky'
+  elseif time>=22 or time<5 then sky='Starry Night'
+  elseif mode=='Rain' or mode=='Drizzle' or mode=='Downpour' or cfg.clouds.Cover>=0.8 then sky='Overcast'
+  elseif cfg.fog.Enabled then sky='Morning Mist'
+  elseif time<8 then sky='Golden Sunrise'
+  elseif time>=18 then sky='Blue Hour'
+  elseif time>=16 then sky='Golden Sunset'
+  else sky='Clear Summer' end
+ end
+ cfg.sky=Schema.clone(skyByName[sky])
+ cfg.sky.Yaw=math.floor(time*15+0.5)%360
+ local cloud=cfg.clouds
+ local color=cfg.atmosphere.Color
+ local dusk=math.clamp((time-16)/4,0,1)*math.clamp((22-time)/3,0,1)
+ cloud.Density=math.clamp(0.58+cloud.Cover*0.24+(mode=='Thunderstorm' and 0.12 or 0),0,0.95)
+ cloud.Color={math.floor(225+color[1]*0.1+dusk*7),math.floor(225+color[2]*0.09),math.floor(229+color[3]*0.09-dusk*9)}
+ if sky=='Starry Night' then
+  cloud.Color={179,196,219}; cloud.Cover=math.min(cloud.Cover,0.48)
+ elseif sky=='Overcast' or sky=='Stormy Sky' then
+  cloud.Color=sky=='Stormy Sky' and {145,159,184} or {193,206,224}
+  cloud.Cover=math.min(cloud.Cover,0.79)
+ elseif sky=='Mountain Sky' then
+  cloud.Cover=0.41; cloud.Density=0.74
+ end
 end
 P.names={}
 for _,p in ipairs(P.art) do P.names[#P.names+1]=p.name end

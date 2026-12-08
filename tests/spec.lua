@@ -4,7 +4,7 @@ local function check(v,message) checks=checks+1; assert(v,message or ('check '..
 check(Schema.validate(Schema.defaults()),'default schema')
 for _,p in ipairs(Presets.art) do check(Schema.validate(p.config),p.name) end
 for _,p in ipairs(Presets.skies) do check(Schema.validate({sky=p.sky}),p.name) end
-check(#Presets.art==28 and #Presets.skies==9)
+check(#Presets.art==30 and #Presets.skies==9)
 check(not Schema.validate({unknown={}})); check(not Schema.validate({lighting={Brightness=0/0}}))
 check(not Schema.validate({fog={Cells=4.5}})); check(not Schema.validate({sky={SkyboxFt='https://example.com/code'}}))
 check(not Schema.validate({fog={FogStart=500,FogEnd=100}})); check(not Schema.validate({post={Bloom='yes'}}))
@@ -31,7 +31,7 @@ for _,f in ipairs({'Bk','Dn','Ft','Lf','Rt','Up'}) do complete.skies[1].assetIds
 check(cfg:importSkies(MOCK.services.HttpService:JSONEncode(complete)),'complete library imported')
 check(cfg.skies.Generated.SkyboxUp=='12345')
 check(not Schema.validate({grading={TintColor={0.1,10,20}}}),'fractional RGB rejected')
-print('PASS schema, 28 art + nine sky recipes, ownership, interpolation, import validation, persistence ('..checks..' checks)')
+print('PASS schema, 30 art + nine sky recipes, ownership, interpolation, import validation, persistence ('..checks..' checks)')
 -- Execute the actual bundled entry point with deterministic engine doubles.
 local originalClock=MOCK.lighting.ClockTime
 local lamp=Instance.new('PointLight'); lamp.Brightness=2; lamp.Parent=MOCK.body
@@ -71,7 +71,7 @@ end
 for _,f in ipairs(Schema.groups.post.fields) do if f.kind=='boolean' then app:edit('post',f.key,true) end end
 app:edit('weather','Lightning',true); app:edit('weather','ScreenDrops',true)
 for _=1,20 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
-check(app.enabled,'effect update remains active')
+check(app.enabled and next(app.faults)==nil,'effect update remains active')
 local newCamera=Instance.new('Camera'); newCamera.CFrame={Position=Vector3.new(0,10,0)}; newCamera.Parent=MOCK.services.Workspace
 local camBloom=Instance.new('BloomEffect'); camBloom.Parent=newCamera
 MOCK.services.Workspace.CurrentCamera=newCamera; check(camBloom.Enabled==false,'new camera post suppression')
@@ -123,6 +123,24 @@ app3:selectSky(Presets.skies[4].sky)
 local pinned=app3.scene.nodes.sky.SkyboxFt
 app3:art('Cinematic Realism')
 check(app3.current.sky.KeepOnPreset and app3.scene.nodes.sky.SkyboxFt==pinned,'manual sky selection survives art presets')
+local mistMap=Presets.skies[3].sky
+MOCK.fetch[mistMap.SkyboxFt]=Enum.AssetFetchStatus.Failure
+app3:selectSky(mistMap)
+check(app3.scene.skySelection.state=='fallback' and app3.scene.nodes.sky.SkyboxFt=='rbxasset://textures/sky/sky512_ft.tex'
+ and app3.scene.nodes.sky.SkyboxUp=='rbxasset://textures/sky/sky512_up.tex','one failed cubemap face triggers an entire coherent fallback')
+MOCK.fetch[mistMap.SkyboxFt]=nil
+app3:selectSky(Presets.skies[4].sky)
+check(app3.scene.skySelection.state=='ready' and app3.scene.nodes.sky.SkyboxFt==pinned,'another cubemap replaces the fallback')
+local spawn=task.spawn
+local jobs={}
+task.spawn=function(fn) jobs[#jobs+1]=fn end
+app3:selectSky(mistMap)
+check(app3.scene.skySelection.state=='loading' and app3.scene.nodes.sky.SkyboxFt==pinned,'loading preserves the current complete sky')
+app3:selectSky(Presets.skies[5].sky)
+jobs[1]()
+app3.scene:step(0.1)
+check(app3.scene.nodes.sky.SkyboxFt=='rbxasset://textures/sky/sky512_ft.tex','an old load cannot overwrite a new sky choice')
+task.spawn=spawn
 app3:disable(); check(originalSky.Parent==MOCK.lighting,'original sky restored')
 -- New source effects are prioritised, deduplicated, removed when inactive and capped.
 app3:enableEmissiveShadows()
@@ -167,10 +185,21 @@ for mode in pairs(testRequire('Spatial').recipes) do
  check(next(app3.faults)==nil,'weather runtime fault: '..mode)
 end
 app3:edit('weather','Mode','Rain')
-local rain=app3.spatial.weatherLayers.weather.e
-check(rain.Texture=='rbxassetid://1822883048' and rain.Squash.data>0,'rain uses a dedicated vertically stretched texture')
+local rainLayer=app3.spatial.weatherLayers.weather
+for _=1,6 do MOCK.services.RunService.Heartbeat:Fire(0.08) end
+local streak=rainLayer.rain.drops[1].part
+check(rainLayer.rain.count>0 and not rainLayer.e.Enabled and streak.Size.X<0.05 and streak.Size.Z>streak.Size.X*7,
+ 'rain uses thin geometry and disables the sprite emitter')
+local previousRay=MOCK.services.Workspace.Raycast
+MOCK.services.Workspace.Raycast=function(_,origin,dir,params)
+ if dir.Y>0 then return {Position=origin+Vector3.new(0,5,0)} end
+ return previousRay(nil,origin,dir,params)
+end
+MOCK.services.RunService.Heartbeat:Fire(0.25)
+check(rainLayer.rain.count==0 and streak.Transparency==1,'roof hides existing streaks')
+MOCK.services.Workspace.Raycast=previousRay
 app3:edit('weather','Texture','456')
-check(rain.Texture=='rbxassetid://456','weather supports texture overrides')
+check(rainLayer.e.Texture=='rbxassetid://456' and not rainLayer.rain and streak.Destroyed,'custom texture replaces the geometry pool')
 app3:edit('weather','Texture','')
 app3:edit('weather2','Enabled',true); app3:edit('weather2','Mode','Pollen'); app3:edit('weather3','Enabled',true); app3:edit('weather3','Mode','Leaves'); app3:edit('fog','Enabled',true)
 local mist=app3.spatial.fog[1].e
@@ -257,9 +286,9 @@ searchToggle.Activated:Fire()
 check(searchToggle.Parent and ui.pageKey=='search/Enabled','search edit keeps search results')
 ui:show('shadows')
 workspace=MOCK.services.Workspace
-CFrame={new=function(x,y,z)
+CFrame.new=function(x,y,z)
  return setmetatable({Position=Vector3.new(x,y,z)}, {__mul=function(a,b) return {Position=a.Position+b.Position} end})
-end}
+end
 control(ui.body,'Проверить тень лампы · A/B').Activated:Fire()
 local probe=app5.scene.folder:FindFirstChild('VES_ShadowProbe')
 check(probe and not ui.window.Visible,'fixture opens from shadows')
@@ -285,3 +314,36 @@ app5:edit('fog','DistanceEnabled',false)
 check(#app5.spatial.fog>0 and not app5.scene.fogManaged,'return to saved ground layer')
 app5:quit()
 print('PASS scroll, search and shadow probe; '..checks..' total assertions')
+
+local app6=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+app6:edit('post','MotionBlurStrength',1); app6:edit('post','MotionBlur',true)
+local camera=MOCK.services.Workspace.CurrentCamera
+local blur=app6.scene.nodes.blur
+local render=MOCK.services.RunService
+camera.CFrame=CFrame.lookAt(Vector3.new(),Vector3.new(0,0,-1))
+render:Render(0.016)
+check(not blur.Enabled,'motion blur stays off when steady')
+camera.CFrame=CFrame.lookAt(Vector3.new(),Vector3.new(1,0,0))
+render:Render(0.016)
+check(blur.Enabled and blur.Size>0.5,'motion blur responds to rotation')
+for _=1,40 do render:Render(0.016) end
+check(not blur.Enabled,'motion blur eases out when movement stops')
+app6:edit('post','Blur',true); app6:edit('post','BlurSize',5)
+render:Render(0.016); check(blur.Enabled and blur.Size==5,'static blur composes with motion blur')
+app6:edit('post','Vignette',true)
+app6:edit('post','LensFlare',true)
+render.Heartbeat:Fire(0.12)
+check(app6.ui.vignette.Visible and #app6.ui.vignetteRows==48,'radial vignette builds its gradient')
+check(app6.ui.flare.Visible and #app6.ui.flareSpots>0,'lens flare follows visible sun')
+local raycast=MOCK.services.Workspace.Raycast
+MOCK.services.Workspace.Raycast=function(space,origin,direction,params)
+ if direction.Y>0 then return {Position=origin+Vector3.new(0,5,0)} end
+ return raycast(space,origin,direction,params)
+end
+render.Heartbeat:Fire(0.3)
+check(not app6.ui.flare.Visible and next(app6.faults)==nil,'building occlusion fades out the flare without disrupting weather')
+MOCK.services.Workspace.Raycast=raycast
+app6:disable(); render.Heartbeat:Fire(0.1)
+check(blur.Destroyed and not app6.ui.vignette.Visible and not app6.ui.flare.Visible,'Original clears motion blur and screen effects')
+app6:quit()
+print('PASS weather geometry, sky loading and screen effects; '..checks..' total assertions')

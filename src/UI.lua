@@ -21,7 +21,7 @@ function UI.new(app)
  round(self.window,14); make('UIStroke',{Color=Color3.fromRGB(64,85,107),Thickness=1,Transparency=0.2},self.window)
  make('UIGradient',{Color=ColorSequence.new(colors.panel,colors.bg),Rotation=35},self.window)
  self.top=make('Frame',{Size=UDim2.new(1,0,0,58),BackgroundColor3=colors.panel,BackgroundTransparency=0.1,Active=true},self.window)
- local title=label(self.top,'VISUAL STUDIO 1.1.4  /  VXNQR',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
+ local title=label(self.top,'VISUAL STUDIO 1.1.5  /  VXNQR',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
  local actions={{'—',function() self:toggleMinimize() end},{'□',function() self:toggleMaximize() end},{'×',function() self.app:quit() end}}
  for i,a in ipairs(actions) do
   local button=self:button(self.top,a[1],a[2],false)
@@ -281,6 +281,7 @@ end
 function UI:skyLibrary()
  self:text('Skybox Studio',22)
  self:text('Выбор карточки закрепляет небо. Чтобы снова брать небо из графического пресета, отключи сохранение выбранного неба.')
+ self.skyStatus=self:text('')
  local all={}; for _,x in ipairs(Presets.skies) do table.insert(all,x) end
  for _,name in ipairs(sorted(self.app.config.skies)) do table.insert(all,{name=name,sky=self.app.config.skies[name],custom=true,description='Пользовательское небо'}) end
  for _,x in ipairs(all) do
@@ -326,7 +327,7 @@ function UI:show(tab)
   end end
  elseif tab=='home' then
   self:text('Свет создаёт настроение.',26)
-  self:text('28 художественных пресетов и отдельное небо. Начни с Morning Serenity, затем настрой картинку под свою карту.')
+  self:text('30 художественных пресетов и отдельное небо. Начни с Morning Serenity, затем настрой картинку под свою карту.')
   self:button(self.body,'Применить Morning Serenity',function() self.app:art('Morning Serenity'); self:show('home') end,true)
   self:button(self.body,'Открыть графические пресеты',function() self:show('presets') end,true)
   self:button(self.body,'Скрыть окно · эффекты остаются',function() self.hidden=true; self.window.Visible=false end,true)
@@ -357,6 +358,13 @@ function UI:show(tab)
     self.window.Visible=false
    end,true)
   end
+  if tab=='grading' then
+   for _,grade in ipairs(Presets.grades) do
+    self:button(self.body,grade.name..' · '..grade.description,function()
+     self.app:merge('grading',grade.config); self:show('grading'); self:status(grade.name..' · применён')
+    end,true)
+   end
+  end
   self:category(tab)
   if tab=='weather' then self:category('weather2'); self:category('weather3') end
   if tab=='post' then self:category('rays') end
@@ -383,28 +391,108 @@ function UI:show(tab)
  end
 end
 function UI:createDecor()
- self.vignette={}
- for i=1,4 do
-  local f=make('Frame',{BackgroundColor3=Color3.new(0,0,0),BorderSizePixel=0,Visible=false,Active=false},self.decor)
-  local vertical=i<=2
-  f.Size=vertical and UDim2.new(0.22,0,1,0) or UDim2.new(0.56,0,0.22,0)
-  f.Position= i==1 and UDim2.fromScale(0,0) or (i==2 and UDim2.fromScale(0.78,0) or (i==3 and UDim2.fromScale(0.22,0) or UDim2.fromScale(0.22,0.78)))
-  make('UIGradient',{Rotation=i==1 and 0 or (i==2 and 180 or (i==3 and 90 or 270)),Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0),NumberSequenceKeypoint.new(1,1)})},f)
-  table.insert(self.vignette,f)
- end
+ self.vignette=make('Frame',{Name='Vignette',Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=false},self.decor)
+ self.flare=make('Frame',{Name='SunFlare',Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=false},self.decor)
+ self.flareSpots={}
  self.grain={}; self.drops={}
  for i=1,80 do local f=make('Frame',{Size=UDim2.fromOffset(2,2),BorderSizePixel=0,BackgroundColor3=i%2==0 and Color3.new(1,1,1) or Color3.new(0,0,0),Visible=false},self.decor); self.grain[i]=f end
  for i=1,12 do local f=make('Frame',{Size=UDim2.fromOffset(3,12+i%4*5),BackgroundColor3=colors.accent,BackgroundTransparency=0.82,BorderSizePixel=0,Visible=false},self.decor); round(f,5); self.drops[i]=f end
 end
+function UI:updateVignette(post,active)
+ local layer=self.vignette
+ layer.Visible=active and post.Vignette and post.VignetteIntensity>0
+ if not layer.Visible then return end
+ if not self.vignetteRows then
+  self.vignetteRows={}
+  for i=1,48 do
+   local strip=make('Frame',{Position=UDim2.fromScale(0,(i-1)/48),Size=UDim2.fromScale(1,1/48),BackgroundColor3=Color3.new(0,0,0),BorderSizePixel=0},layer)
+   self.vignetteRows[i]=make('UIGradient',{},strip)
+  end
+ end
+ local intensity=math.floor(post.VignetteIntensity*100+0.5)/100
+ local radius=math.floor(post.VignetteRadius*100+0.5)/100
+ if self.vignetteAmount==intensity and self.vignetteRadius==radius then return end
+ self.vignetteAmount=intensity; self.vignetteRadius=radius
+ for i,gradient in ipairs(self.vignetteRows) do
+  local y=((i-0.5)/48-0.5)*2
+  local keys={}
+  for j=0,16 do
+   local x=(j/16-0.5)*2
+   local distance=math.sqrt(x*x+y*y)
+   local strength=math.clamp((distance-radius)/(1.42-radius),0,1)
+   strength=strength*strength*(3-2*strength)
+   keys[#keys+1]=NumberSequenceKeypoint.new(j/16,1-intensity*strength)
+  end
+  gradient.Transparency=NumberSequence.new(keys)
+ end
+end
+local flareSpots={
+ {0,0.24,0.07,{255,177,104}}, {0,0.17,0.09,{255,185,114}}, {0,0.105,0.14,{255,211,155}},
+ {0,0.055,0.21,{255,230,193}}, {0,0.021,0.36,{255,244,221}},
+ {0.54,0.036,0.13,{191,209,248}}, {1.04,0.016,0.27,{255,222,174}}, {1.42,0.067,0.10,{181,216,224}},
+}
+function UI:updateFlare(dt,post,active)
+ local layer=self.flare
+ local camera=self.app.services.Workspace.CurrentCamera
+ if not active or not post.LensFlare or not camera or post.LensFlareIntensity==0 then
+  layer.Visible=false; self.flareAlpha=0; self.flareCheck=0; self.flareCamera=nil; return
+ end
+ local lighting=self.app.services.Lighting
+ local sun=lighting:GetSunDirection()
+ local sky=lighting:FindFirstChildOfClass('Sky')
+ if sun.Y<=0 or (sky and (not sky.CelestialBodiesShown or sky.SunAngularSize<=0)) then
+  layer.Visible=false; self.flareAlpha=0; return
+ end
+ local viewport=camera.ViewportSize
+ if viewport.X<=0 or viewport.Y<=0 then layer.Visible=false; return end
+ local origin=camera.CFrame.Position
+ local point,onScreen=camera:WorldToViewportPoint(origin+sun*1000)
+ if not onScreen or point.Z<=0 then layer.Visible=false; self.flareAlpha=0; return end
+ local x,y=point.X/viewport.X,point.Y/viewport.Y
+ self.flareCheck=(self.flareCamera==camera and self.flareCheck or 0)-dt
+ self.flareCamera=camera
+ if self.flareCheck<=0 then
+  self.flareCheck=0.08
+  self.flareVisible=self.app.services.Workspace:Raycast(origin,sun*1500,self.app.spatial:rayParams())==nil
+ end
+ local edge=math.clamp(math.min(x,y,1-x,1-y)*8,0,1)
+ local target=self.flareVisible and post.LensFlareIntensity*edge*math.clamp(sun.Y*5,0,1) or 0
+ self.flareAlpha=(self.flareAlpha or 0)+(target-(self.flareAlpha or 0))*(1-math.exp(-dt*18))
+ layer.Visible=self.flareAlpha>0.015
+ if not layer.Visible then return end
+ local axis=math.min(viewport.X,viewport.Y)
+ for i,spot in ipairs(flareSpots) do
+  local f=self.flareSpots[i]
+  if not f then
+   f=make('Frame',{AnchorPoint=Vector2.new(0.5,0.5),BorderSizePixel=0,BackgroundColor3=Color3.fromRGB(table.unpack(spot[4]))},layer)
+   make('UICorner',{CornerRadius=UDim.new(0.5,0)},f); self.flareSpots[i]=f
+  end
+  local size=axis*spot[2]
+  f.Size=UDim2.fromOffset(size,size)
+  f.Position=UDim2.fromScale(x+(0.5-x)*spot[1],y+(0.5-y)*spot[1])
+  f.BackgroundTransparency=1-self.flareAlpha*spot[3]
+ end
+end
 function UI:step(dt)
  if self.releaseCanvas then self.releaseCanvas=false; self.body.CanvasSize=UDim2.new() end
+ if self.skyStatus and self.skyStatus.Parent then
+  local job=self.app.scene.skySelection
+  local status=''
+  if job and job.state=='loading' then status='Проверяется загрузка всех граней…'
+  elseif job and job.state=='fallback' then status='Выбранная карта недоступна. Используется классическое небо Roblox.' end
+  self.skyStatus.Visible=status~=''
+  if self.skyStatus.Text~=status then self.skyStatus.Text=status end
+ end
  self.decorClock=(self.decorClock or 0)+dt
  local c=self.app.current; local active=self.app.enabled
- for _,f in ipairs(self.vignette) do f.Visible=active and c.post.Vignette; f.BackgroundTransparency=1-c.post.VignetteIntensity end
+ local dynamic=self.app.timeline.frame
+ local post=dynamic and dynamic.post or c.post
+ local postActive=active and self.app.scene.postManaged
+ self:updateVignette(post,postActive); self:updateFlare(dt,post,postActive)
  self.grainClock=(self.grainClock or 0)+dt
  if self.grainClock>=0.12 then
   self.grainClock=0
-  for _,f in ipairs(self.grain) do f.Visible=active and c.post.Grain; if f.Visible then f.Position=UDim2.fromScale(math.random(),math.random()); f.BackgroundTransparency=1-c.post.GrainIntensity end end
+  for _,f in ipairs(self.grain) do f.Visible=postActive and post.Grain; if f.Visible then f.Position=UDim2.fromScale(math.random(),math.random()); f.BackgroundTransparency=1-post.GrainIntensity end end
  end
  for i,f in ipairs(self.drops) do
   f.Visible=active and self.app.spatial.screenRain and self.app.spatial.outdoors==true

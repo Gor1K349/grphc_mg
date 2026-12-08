@@ -10,7 +10,7 @@ local Rays=require(script.Parent.Rays)
 local Timeline=require(script.Parent.Timeline)
 local Diagnostics=require(script.Parent.Diagnostics)
 local services={}
-for _,name in ipairs({'Players','Lighting','Workspace','RunService','UserInputService','TweenService','HttpService'}) do services[name]=game:GetService(name) end
+for _,name in ipairs({'Players','Lighting','Workspace','RunService','UserInputService','TweenService','HttpService','ContentProvider'}) do services[name]=game:GetService(name) end
 assert(services.RunService:IsClient(),'Visual Studio должен запускаться на клиенте / LocalScript')
 local player=services.Players.LocalPlayer
 assert(player,'LocalPlayer недоступен')
@@ -157,6 +157,7 @@ function app:quit()
  if self.dead then return end
  self:persist(); self.dead=true
  if self.heartbeat then self.heartbeat:Disconnect(); self.heartbeat=nil end
+ services.RunService:UnbindFromRenderStep('VES_CameraEffects')
  self.rays:clear(); self.emission:destroy(); self.spatial:clear(); self.scene:destroy(); self.ui:destroy()
 end
 local ok,err=pcall(function() app.ui=UI.new(app) end)
@@ -167,6 +168,11 @@ if not ok then
 end
 local shutdown=Instance.new('BindableFunction'); shutdown.Name='Shutdown'; shutdown.OnInvoke=function() app:quit(); return true end; shutdown.Parent=app.ui.gui
 app:activate()
+services.RunService:BindToRenderStep('VES_CameraEffects',Enum.RenderPriority.Camera.Value+1,function(dt)
+ if app.dead or app.blocked.MotionBlur then return end
+ local good,why=pcall(app.scene.stepMotion,app.scene,dt)
+ if not good then app.blocked.MotionBlur=true; app.faults.MotionBlur=tostring(why) end
+end)
 local frames,elapsed,saveElapsed=0,0,0
 app.heartbeat=services.RunService.Heartbeat:Connect(function(dt)
  if app.dead then return end

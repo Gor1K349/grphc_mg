@@ -1,8 +1,8 @@
 local Schema=require(script.Parent.Schema)
 local Scene=require(script.Parent.Scene)
+local Rain=require(script.Parent.Rain)
 local Spatial={}; Spatial.__index=Spatial
 local smokeTexture='rbxasset://textures/particles/smoke_main.dds'
-local rainTexture='rbxassetid://1822883048' -- Roblox rain streaks used by buildthomas/Rain.
 local mistTexture='rbxassetid://528256032'
 local function assetOr(value,fallback)
  return value~='' and Schema.asset(value) or fallback
@@ -33,9 +33,9 @@ local function random(seed) local x=math.sin(seed*12.9898+78.233)*43758.5453; re
 function Spatial.new(s,folder) return setmetatable({s=s,folder=folder,fog={},weatherLayers={},acc=0,cursor=0,active=false,estimated=0,clock=0,flash=0},Spatial) end
 function Spatial:clear()
  for _,cell in ipairs(self.fog) do cell.p:Destroy() end; self.fog={}
- for _,layer in pairs(self.weatherLayers) do layer.p:Destroy() end; self.weatherLayers={}; self.weather=nil
+ for _,layer in pairs(self.weatherLayers) do if layer.rain then layer.rain:destroy() end; layer.p:Destroy() end; self.weatherLayers={}; self.weather=nil
  if self.lightning then self.lightning:Destroy(); self.lightning=nil end
- self.estimated=0; self.active=false; self.screenRain=false; self.outdoors=false
+ self.estimated=0; self.active=false; self.screenRain=false; self.outdoors=false; self.rainParams=nil
 end
 function Spatial:apply(config)
  local old=self.config; self.config=config; self.active=true
@@ -44,6 +44,7 @@ function Spatial:apply(config)
  local ground=f.Enabled and (not f.DistanceEnabled or f.LayerGround)
  local fogBudget=ground and total*(active>0 and 0.6 or 1) or 0
  self.fogBudget=fogBudget; self.weatherBudget=total-fogBudget
+ self.activeLayers=math.max(1,active); self.layerBudget=self.weatherBudget/self.activeLayers
  local count=ground and f.Cells or 0
  while #self.fog>count do self.fog[#self.fog].p:Destroy(); table.remove(self.fog) end
  while #self.fog<count do local p=part(self.folder,'GroundMist',Vector3.new(12,1,12)); self.fog[#self.fog+1]={p=p,e=emitter(p),valid=false} end
@@ -66,19 +67,22 @@ function Spatial:apply(config)
   if w.Enabled then
    if not layer then local p=part(self.folder,'Weather_'..id,Vector3.new(60,1,60)); layer={p=p,e=emitter(p)}; self.weatherLayers[id]=layer end
    local r=recipes[w.Mode]; local e=layer.e; local p=layer.p
-   local texture=assetOr(w.Texture,r.fall and rainTexture or (w.Mode=='Mist' and mistTexture or smokeTexture))
+   local texture=assetOr(w.Texture,w.Mode=='Mist' and mistTexture or smokeTexture)
+   if r.fall and w.Texture=='' then
+    if not layer.rain then layer.rain=Rain.new(p) end
+   elseif layer.rain then layer.rain:destroy(); layer.rain=nil end
    if layer.mode~=w.Mode or e.Texture~=texture then e:Clear(); layer.mode=w.Mode; e.Texture=texture end
    local speed=w.Speed*r.speed
    -- Keep streaks in a short band around the camera instead of drawing rain far below it.
    local lifetime=r.fall and math.min(w.Lifetime,math.clamp(30/math.max(1,speed),0.3,1.5)) or w.Lifetime
    p.Size=Vector3.new(w.Radius*2,r.fall and 2 or 14,w.Radius*2)
-   e.Lifetime=NumberRange.new(lifetime); e.Rate=math.min(500,w.Rate*w.Intensity*r.rate,self.weatherBudget/(math.max(1,active)*lifetime))
+   e.Lifetime=NumberRange.new(lifetime); e.Rate=math.min(500,w.Rate*w.Intensity*r.rate,self.layerBudget/lifetime)
    e.Speed=NumberRange.new(speed,speed*1.2)
    e.EmissionDirection=(r.fall or r.snow) and Enum.NormalId.Bottom or Enum.NormalId.Top
    e.Orientation=r.fall and Enum.ParticleOrientation.VelocityParallel or Enum.ParticleOrientation.FacingCamera
    local spread=r.fall and (1+w.Spread*0.25) or (20+w.Spread); e.SpreadAngle=Vector2.new(spread,spread)
    local color=Scene.rgb(w.Color); if r.color then color=color:Lerp(Scene.rgb(r.color),0.75) end
-   e.Color=ColorSequence.new(color); e.LightEmission=w.Mode=='Fireflies' and 1 or 0; e.LightInfluence=w.Mode=='Fireflies' and 0 or 0.6
+   layer.color=color; e.Color=ColorSequence.new(color); e.LightEmission=w.Mode=='Fireflies' and 1 or 0; e.LightInfluence=w.Mode=='Fireflies' and 0 or 0.6
    local mist=w.Mode=='Mist'
    local size=w.Size*r.size
    e.Size=NumberSequence.new(r.fall and size*(w.Texture=='' and 24 or 4) or size)
@@ -87,10 +91,10 @@ function Spatial:apply(config)
    e.RotSpeed=(r.fall or mist) and NumberRange.new(0) or NumberRange.new(-15,15)
    e.Transparency=mist and fogAlpha(w.Opacity*0.65) or alpha(w.Opacity,0.07)
    layer.life=lifetime; layer.enabled=true
-   if not old or not old[id].Enabled then e.Enabled=false end
+   if layer.rain or not old or not old[id].Enabled then e.Enabled=false end
    if w.Lightning or r.storm then storm=true; self.flashInterval=math.min(self.flashInterval,w.LightningInterval) end
    if r.fall and w.ScreenDrops then self.screenRain=true end
-  elseif layer then layer.p:Destroy(); self.weatherLayers[id]=nil end
+  elseif layer then if layer.rain then layer.rain:destroy() end; layer.p:Destroy(); self.weatherLayers[id]=nil end
  end
  local oldActive=0; if old then for _,id in ipairs({'weather','weather2','weather3'}) do if old[id].Enabled then oldActive=oldActive+1 end end end
  if old and (oldActive~=active or old.fog.Enabled~=f.Enabled or old.performance.ParticleBudget>total) then
@@ -103,7 +107,7 @@ function Spatial:apply(config)
  elseif self.lightning then self.lightning:Destroy(); self.lightning=nil end
  self.active=count>0 or active>0
  if not self.active then self.estimated=0; self.outdoors=false end
- self.acc=1
+ if not old then self.acc=1 end
 end
 function Spatial:rayParams()
  local p=RaycastParams.new(); p.FilterType=Enum.RaycastFilterType.Exclude; local list={self.folder}; local ch=self.s.Players.LocalPlayer.Character; if ch then list[#list+1]=ch end; p.FilterDescendantsInstances=list; p.IgnoreWater=false; return p
@@ -112,9 +116,18 @@ function Spatial:step(dt)
  if not self.active then return end
  self.clock=self.clock+dt; local c=self.config; local camera=self.s.Workspace.CurrentCamera; if not camera then return end
  local center=camera.CFrame.Position; local f=c.fog
+ local params=self.rainParams
+ if not params then params=self:rayParams(); self.rainParams=params end
+ for id,layer in pairs(self.weatherLayers) do
+  if layer.rain then
+   local w=c[id]
+   if self.outdoors then layer.rain:step(dt,center,self.s.Workspace,params,w,recipes[w.Mode],math.min(self.layerBudget,144/self.activeLayers),layer.color)
+   else layer.rain:clear() end
+  end
+ end
  if self.lightning then self.flash=self.flash-dt; if self.flash<=-self.flashInterval then self.flash=0.16 end; self.lightning.Enabled=self.flash>0; self.lightning.Brightness=math.max(0,self.flash/0.16)*0.35 end
  self.acc=self.acc+dt; if self.acc<1/c.performance.UpdateHz then return end; self.acc=0
- local params=self:rayParams(); local count=#self.fog
+ params=self:rayParams(); self.rainParams=params; local count=#self.fog
  for _=1,math.min(6,count) do
   self.cursor=self.cursor%count+1; local i=self.cursor; local cell=self.fog[i]
   local a=i*2.3999632297; local radius=math.sqrt((i-0.5)/count)*f.Radius; local grid=math.max(8,f.CloudSize*0.6)
@@ -133,27 +146,34 @@ function Spatial:step(dt)
    local patch=random(math.floor(x/grid)*17+math.floor(z/grid)*47+f.Seed)
    valid=surface and not ceiling and math.abs(hit.Position.Y-center.Y)<120 and patch>=f.Patchiness*0.3
    local opacity=f.Density*(0.45-f.Irregularity*0.2+patch*f.Irregularity*0.4)*(cell.layer==0 and 1 or f.UpperIntensity)
-   local distanceFade=math.clamp((position-center).Magnitude/math.max(8,f.CloudSize),0,1)
+   local distance=(position-center).Magnitude
+   local near=math.clamp((distance-f.CloudSize*0.33)/math.max(8,f.CloudSize*0.9),0,1)
+   local far=math.clamp((f.Radius+f.CloudSize-distance)/f.CloudSize,0,1)
+   local distanceFade=near*near*(3-2*near)*far
    cell.e.Transparency=fogAlpha(math.clamp(opacity*distanceFade*0.95,0,0.52))
   end
   if valid then
-   if not cell.valid or (cell.p.Position-position).Magnitude>grid then cell.e:Clear() end
+   if not cell.valid or (cell.p.Position-position).Magnitude>grid*1.4 then cell.e:Clear() end
    cell.p.Position=position; cell.e.Enabled=true
-  else cell.e.Enabled=false end
+  else if cell.valid then cell.e:Clear() end; cell.e.Enabled=false end
   cell.valid=valid
  end
  local roof=self.s.Workspace:Raycast(center,Vector3.new(0,70,0),params); self.outdoors=roof==nil
  for id,layer in pairs(self.weatherLayers) do
   local w=c[id]; local r=recipes[w.Mode]; local position=center+Vector3.new(0,r.air and 0 or 18,0)
   if (layer.p.Position-position).Magnitude>w.Radius or (r.fall and layer.e.Enabled and roof) then layer.e:Clear() end
-  layer.p.Position=position; layer.e.Enabled=self.outdoors
+  layer.p.Position=position; layer.e.Enabled=self.outdoors and not layer.rain
+  if roof and layer.rain then layer.rain:clear() end
   local gust=1+math.sin(self.clock*0.71)*w.Turbulence
   local angle=math.rad(w.Direction); local wind=w.Wind*(r.wind or 1)*gust
   layer.e.Acceleration=Vector3.new(math.cos(angle)*wind,w.Mode=='Fireflies' and 0 or (r.fall and -12 or -0.2),math.sin(angle)*wind)
  end
  local estimate=0
  for _,cell in ipairs(self.fog) do if cell.valid then estimate=estimate+cell.e.Rate*cell.e.Lifetime.Max end end
- for _,layer in pairs(self.weatherLayers) do if layer.e.Enabled then estimate=estimate+layer.e.Rate*layer.life end end
+ for _,layer in pairs(self.weatherLayers) do
+  if layer.rain then estimate=estimate+layer.rain.count
+  elseif layer.e.Enabled then estimate=estimate+layer.e.Rate*layer.life end
+ end
  self.estimated=math.floor(estimate+0.00001)
 end
 Spatial.recipes=recipes

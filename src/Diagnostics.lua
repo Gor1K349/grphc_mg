@@ -28,6 +28,13 @@ function D.report(app)
  if sky and sky.Parent==L then
   local builtin=true; for _,face in ipairs({'Bk','Dn','Ft','Lf','Rt','Up'}) do if not string.find(sky['Skybox'..face],'rbxasset://textures/sky/',1,true) then builtin=false end end
   add('Небо',builtin and 'классические текстуры Roblox' or 'установлены грани по Asset ID')
+  local choice=scene.skySelection
+  if choice and choice.state=='loading' then add('Выбранное небо','загрузка шести граней')
+  elseif choice and choice.state=='fallback' then
+   add('Выбранное небо','используется запасная карта Roblox')
+   if choice.failed then add('Недоступные Asset ID',table.concat(choice.failed,', ')) end
+   if choice.timedOut then add('Загрузка неба','истекло время ожидания') end
+  end
   local ok,provider=pcall(function() return game:GetService('ContentProvider') end)
   if ok and provider then
    for _,face in ipairs({'Bk','Dn','Ft','Lf','Rt','Up'}) do

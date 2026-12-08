@@ -18,6 +18,7 @@ local function vec(x,y,z,kind) return setmetatable({_type=kind or 'Vector3',X=x 
 function vectorMT.__add(a,b) return vec(a.X+b.X,a.Y+b.Y,a.Z+b.Z,a._type) end
 function vectorMT.__sub(a,b) return vec(a.X-b.X,a.Y-b.Y,a.Z-b.Z,a._type) end
 function vectorMT.__mul(a,b) return vec(a.X*b,a.Y*b,a.Z*b,a._type) end
+CFrame={lookAt=function(position,target) return {Position=position,LookVector=(target-position).Unit} end}
 function vectorMT.__unm(a) return vec(-a.X,-a.Y,-a.Z,a._type) end
 function vectorMT.__eq(a,b) return a.X==b.X and a.Y==b.Y and a.Z==b.Z end
 Vector3={new=function(x,y,z) return vec(x,y,z) end}; Vector2={new=function(x,y) return vec(x,y,0,'Vector2') end}
@@ -34,6 +35,7 @@ Enum=setmetatable({}, {__index=function(e,k)
  local category=setmetatable({}, {__index=function(t,key) local v={Name=key,_type='EnumItem'}; rawset(t,key,v); return v end})
  rawset(e,k,category); return category
 end})
+Enum.RenderPriority.Camera.Value=200
 NumberRange={new=function(a,b) return {Min=a,Max=b or a} end}
 NumberSequenceKeypoint={new=function(t,v) return {Time=t,Value=v} end}
 NumberSequence={new=function(a) return {_type='NumberSequence',data=a} end}
@@ -49,7 +51,8 @@ local function fireAncestor(o,event,child)
 end
 function instMT.__index(o,k)
  if methods[k] then return methods[k] end
- if k=='CFrame' or k=='WorldCFrame' then return {Position=o.Position,VectorToWorldSpace=function(_,v) return v end,PointToObjectSpace=function(_,v) return v-o.Position end,PointToWorldSpace=function(_,v) return o.Position+v end} end
+ if k=='CFrame' and o.ClassName=='Camera' and o._props.CFrame and o._props.CFrame.LookVector then return o._props.CFrame end
+ if k=='CFrame' or k=='WorldCFrame' then return {Position=o.Position,LookVector=Vector3.new(0,0,-1),VectorToWorldSpace=function(_,v) return v end,PointToObjectSpace=function(_,v) return v-o.Position end,PointToWorldSpace=function(_,v) return o.Position+v end} end
  if k=='WorldPosition' then return o.Parent and o.Parent.Position+o.Position or o.Position end
  if k=='AbsoluteSize' then
   if o.ClassName=='ScreenGui' then return Vector2.new(1280,800) end
@@ -80,6 +83,10 @@ end
 Instance={new=function(class)
  nextId=nextId+1
  local defaults={Name=class,ClassName=class,Enabled=true,Visible=true,Size=guiClasses[class] and UDim2.fromOffset(100,30) or Vector3.new(4,1,4),Position=guiClasses[class] and UDim2.new() or Vector3.new(),Transparency=0,Rate=0,LightEmission=0,BackgroundTransparency=0,Text='',Material=Enum.Material.Plastic,Color=Color3.new(1,1,1),Brightness=1,Range=8,Angle=90,Shadows=false,CastShadow=false,Reflectance=0,TintColor=Color3.new(1,1,1),Density=0,Cover=0,Offset=0,Haze=0,Glare=0,Decay=Color3.new(),SkyboxOrientation=Vector3.new(),SunAngularSize=11,MoonAngularSize=11,StarCount=3000,CelestialBodiesShown=true}
+ if class=='Camera' then
+  defaults.ViewportSize=Vector2.new(1280,800)
+  defaults.WorldToViewportPoint=function() return Vector3.new(640,400,1000),true end
+ end
  for _,face in ipairs({'Bk','Dn','Ft','Lf','Rt','Up'}) do defaults['Skybox'..face]='rbxasset://textures/sky/sky512_'..string.lower(face)..'.tex' end
  for k in pairs(signals) do defaults[k]=signal() end
  return setmetatable({_type='Instance',_props=defaults,_signals={},_children={},_attrs={},_id=nextId},instMT)
@@ -102,8 +109,16 @@ function methods:Clear() self.Clears=(self.Clears or 0)+1 end
 function methods:CaptureFocus() end
 function methods:Invoke() return self.OnInvoke() end
 local services={}
-for _,name in ipairs({'Players','Lighting','Workspace','RunService','UserInputService','TweenService','HttpService'}) do services[name]=Instance.new(name) end
+for _,name in ipairs({'Players','Lighting','Workspace','RunService','UserInputService','TweenService','HttpService','ContentProvider'}) do services[name]=Instance.new(name) end
 services.RunService.Heartbeat=signal(); services.RunService.IsClient=function() return true end
+local renderSteps={}
+services.RunService.BindToRenderStep=function(_,name,_,fn) renderSteps[name]=fn end
+services.RunService.UnbindFromRenderStep=function(_,name) renderSteps[name]=nil end
+services.RunService.Render=function(_,dt) for _,fn in pairs(renderSteps) do fn(dt) end end
+task={spawn=function(fn) fn() end}
+local fetch={}
+services.ContentProvider.PreloadAsync=function() end
+services.ContentProvider.GetAssetFetchStatus=function(_,uri) return fetch[uri] or Enum.AssetFetchStatus.Success end
 services.UserInputService.GetFocusedTextBox=function() return nil end
 services.Workspace.Terrain=Instance.new('Terrain'); services.Workspace.Terrain.Parent=services.Workspace
 services.Workspace.CurrentCamera=Instance.new('Camera'); services.Workspace.CurrentCamera.CFrame={Position=Vector3.new(0,10,0)}; services.Workspace.CurrentCamera.Parent=services.Workspace
@@ -125,7 +140,7 @@ services.TweenService.Create=function(_,object,info,props) return {Play=function
 local encoded={}; local serial=0
 services.HttpService.JSONEncode=function(_,v) serial=serial+1; local key='mock-json:'..serial; encoded[key]=v; return key end
 services.HttpService.JSONDecode=function(_,key) assert(encoded[key],'Malformed JSON'); return encoded[key] end
-MOCK={services=services,signal=signal,pg=pg,lighting=lighting,terrain=terrain,body=body}
+MOCK={services=services,signal=signal,pg=pg,lighting=lighting,terrain=terrain,body=body,fetch=fetch}
 game={GetService=function(_,name) return assert(services[name],name) end}
 local cache={}
 function testRequire(name)

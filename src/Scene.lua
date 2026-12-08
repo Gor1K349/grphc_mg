@@ -83,7 +83,7 @@ function Scene:suppress(o)
  local wanted=(class=='ColorCorrectionEffect' and c.grading.Enabled) or
   (class=='ColorGradingEffect' and c.grading.Tonemapping) or
   (class=='BloomEffect' and c.post.Bloom) or (class=='SunRaysEffect' and c.post.SunRays) or
-  (class=='DepthOfFieldEffect' and c.post.DOF) or (class=='BlurEffect' and c.post.Blur)
+  (class=='DepthOfFieldEffect' and c.post.DOF) or (class=='BlurEffect' and (c.post.Blur or c.post.MotionBlur))
  if replace and wanted then self:write('suppress',o,'Enabled',false) end
 end
 function Scene:camera()
@@ -169,12 +169,53 @@ function Scene:composeSpecular(c,sec)
  elseif self.lightingManaged and c.lighting.Enabled then self:write('specularComposite',self.s.Lighting,'EnvironmentSpecularScale',c.lighting.EnvironmentSpecularScale,sec)
  else self:release('specularComposite') end
 end
+local skyFaces={'Bk','Dn','Ft','Lf','Rt','Up'}
+local defaultFaces={}
+for i,face in ipairs(skyFaces) do defaultFaces[i]='rbxasset://textures/sky/sky512_'..string.lower(face)..'.tex' end
+function Scene:skyTextures(v)
+ local requested={}
+ local assets,seen={},{}
+ for i,face in ipairs(skyFaces) do
+  local key='Skybox'..face
+  local uri=v.UseOriginalTextures and self.skyOriginal and self.skyOriginal[key] or Schema.asset(v[key])
+  if not uri or uri=='' then uri=defaultFaces[i] end
+  requested[i]=uri
+  if uri:match('^rbxassetid://') and not seen[uri] then assets[#assets+1]=uri; seen[uri]=true end
+ end
+ local signature=table.concat(requested,'|')
+ local job=self.skySelection
+ if not job or job.signature~=signature then
+  job={signature=signature,state='ready',faces=requested,elapsed=0}
+  self.skySelection=job
+  if #assets>0 and not (v.UseOriginalTextures and self.skyOriginal) then
+   job.state='loading'
+   task.spawn(function()
+    local good,failed=pcall(function()
+     local provider=self.s.ContentProvider
+     provider:PreloadAsync(assets)
+     local missing={}
+     for _,uri in ipairs(assets) do
+      if provider:GetAssetFetchStatus(uri)~=Enum.AssetFetchStatus.Success then missing[#missing+1]=uri end
+     end
+     return missing
+    end)
+    if self.skySelection~=job or job.state~='loading' then return end
+    job.failed=good and failed or assets
+    job.state=#job.failed==0 and 'ready' or 'fallback'
+    job.refresh=true
+   end)
+  end
+ end
+ if job.state=='ready' then self.skyAppliedFaces=job.faces
+ elseif job.state=='fallback' then self.skyAppliedFaces=defaultFaces end
+ return self.skyAppliedFaces or defaultFaces
+end
 function Scene:applySky(v,sec)
  local L=self.s.Lighting
  if not v.Enabled then
   self:release('sky'); self:release('skyOthers')
   local own=self.nodes.sky; if own and self.created[own] then own:Destroy(); self.created[own]=nil end
-  self.nodes.sky=nil; self.skyOriginal=nil; return
+  self.nodes.sky=nil; self.skyOriginal=nil; self.skySelection=nil; self.skyAppliedFaces=nil; return
  end
  local o=self.nodes.sky
  if not o or o.Parent~=L then
@@ -184,13 +225,12 @@ function Scene:applySky(v,sec)
   self.nodes.sky=o
  end
  for _,other in ipairs(L:GetChildren()) do if other:IsA('Sky') and other~=o then self:detach('skyOthers',other) end end
- -- Apply every face, including a real built-in fallback for empty IDs.
- for _,face in ipairs({'Bk','Dn','Ft','Lf','Rt','Up'}) do
-  local key='Skybox'..face; local uri=Schema.asset(v[key])
-  if v.UseOriginalTextures and self.skyOriginal then uri=self.skyOriginal[key] end
-  if not uri or uri=='' then uri='rbxasset://textures/sky/sky512_'..string.lower(face)..'.tex' end
-  self:write('sky',o,key,uri)
+ local textures=self:skyTextures(v)
+ for i,face in ipairs(skyFaces) do
+  local key='Skybox'..face
+  if o[key]~=textures[i] then self:write('sky',o,key,textures[i]) end
  end
+ self.appliedSkyConfig=v
  for _,key in ipairs({'CelestialBodiesShown','SunAngularSize','MoonAngularSize','StarCount'}) do
   local x=v[key]; if key=='SunAngularSize' and not v.Sun then x=0 end; if key=='MoonAngularSize' and not v.Moon then x=0 end
   self:write('sky',o,key,x)
@@ -263,16 +303,21 @@ function Scene:apply(c,category)
    {'bloom','BloomEffect',p.Bloom,{Intensity=p.BloomIntensity,Size=p.BloomSize,Threshold=p.BloomThreshold}},
    {'rays','SunRaysEffect',p.SunRays,{Intensity=p.SunIntensity,Spread=p.SunSpread}},
    {'dof','DepthOfFieldEffect',p.DOF,{FocusDistance=p.FocusDistance,InFocusRadius=p.InFocusRadius,NearIntensity=p.NearIntensity,FarIntensity=p.FarIntensity}},
-   {'blur','BlurEffect',p.Blur,{Size=p.BlurSize}},
   }
   for _,d in ipairs(defs) do local o=self:ownedEffect(d[1],d[2]); if o then self:write('post',o,'Enabled',d[3]); for key,x in pairs(d[4]) do self:write('post',o,key,x,sec) end end end
+  local blur=self:ownedEffect('blur','BlurEffect')
+  self.blurConfig=p
+  if blur and not p.MotionBlur then
+   blur.Enabled=p.Blur; blur.Size=p.Blur and p.BlurSize or 0
+   self.motionCamera=nil; self.motionBlur=0
+  end
   if v.Tonemapping then
    local o=self:ownedEffect('tonemap','ColorGradingEffect')
    if o then self:write('post',o,'Enabled',true); local ok,value=pcall(function() return Enum.TonemapperPreset[v.TonemapperPreset] end); if ok then self:write('post',o,'TonemapperPreset',value) end end
   elseif self.nodes.tonemap then self:write('post',self.nodes.tonemap,'Enabled',false) end
  end
  if wants('grading') or wants('post') or wants('settings') then
-  local signature=table.concat({tostring(c.settings.ReplacePost),tostring(c.grading.Enabled),tostring(c.grading.Tonemapping),tostring(c.post.Bloom),tostring(c.post.SunRays),tostring(c.post.DOF),tostring(c.post.Blur)},':')
+  local signature=table.concat({tostring(c.settings.ReplacePost),tostring(c.grading.Enabled),tostring(c.grading.Tonemapping),tostring(c.post.Bloom),tostring(c.post.SunRays),tostring(c.post.DOF),tostring(c.post.Blur or c.post.MotionBlur)},':')
   if signature~=self.suppressSignature then
    self.suppressSignature=signature; self:release('suppress')
    for _,o in ipairs(L:GetChildren()) do self:suppress(o) end
@@ -288,9 +333,41 @@ function Scene:apply(c,category)
   self.queue={}; self.head=1; for o in pairs(self.index) do table.insert(self.queue,o) end
  end
 end
+function Scene:stepMotion(dt)
+ local p=self.blurConfig
+ local blur=self.nodes.blur
+ if not self.active or not p or not p.MotionBlur or not blur then return end
+ local camera=self.s.Workspace.CurrentCamera
+ local base=p.Blur and p.BlurSize or 0
+ if not camera then
+  self.motionCamera=nil; self.motionBlur=0; blur.Size=base; blur.Enabled=base>0
+  return
+ end
+ local frame=camera.CFrame
+ local target=0
+ if dt>0 and dt<0.25 and self.motionCamera==camera then
+  local distance=(frame.Position-self.motionFrame.Position).Magnitude
+  if distance<40 then
+   local turn=(frame.LookVector-self.motionFrame.LookVector).Magnitude/dt
+   local travel=distance/dt
+   target=p.MotionBlurStrength*math.clamp((turn-0.12)*5+math.max(0,travel-4)*0.07,0,13)
+  end
+ else self.motionBlur=0 end
+ self.motionCamera=camera; self.motionFrame=frame
+ local current=self.motionBlur or 0
+ self.motionBlur=current+(target-current)*(1-math.exp(-math.min(dt,0.25)*(target>current and 19 or 13)))
+ local size=math.max(base,self.motionBlur)
+ blur.Enabled=size>0.08; blur.Size=size
+end
 function Scene:step(dt)
  self.state:step(dt)
  if not self.active then return end
+ local sky=self.skySelection
+ if sky and sky.state=='loading' then
+  sky.elapsed=sky.elapsed+dt
+  if sky.elapsed>=6 then sky.state='fallback'; sky.timedOut=true; sky.refresh=true end
+ end
+ if sky and sky.refresh then sky.refresh=false; self:applySky(self.appliedSkyConfig,0) end
  local limit=self.config.performance.WorldBatch
  for _=1,limit do
   local o=self.queue[self.head]; if not o then self.queue={}; self.head=1; break end
@@ -311,11 +388,11 @@ function Scene:step(dt)
  end
 end
 function Scene:stop()
- self.active=false; self.queue={}; self.head=1; self.refreshRequested=false
+ self.active=false; self.blurConfig=nil; self.motionCamera=nil; self.motionFrame=nil; self.motionBlur=0; self.queue={}; self.head=1; self.refreshRequested=false
  if self.cameraConnection then self.cameraConnection:Disconnect(); self.cameraConnection=nil end
  self.state:restore(); self.groups={}
  for o in pairs(self.created) do o:Destroy() end
- self.created={}; self.nodes={}; self.suppressSignature=nil; self.skyOriginal=nil; self.fogManaged=false; self.postManaged=false; self.lightingManaged=false; self.shadowManaged=false; self.reflectionManaged=false; self.environmentManaged=false; self.managedLights={}
+ self.created={}; self.nodes={}; self.suppressSignature=nil; self.skyOriginal=nil; self.skySelection=nil; self.skyAppliedFaces=nil; self.appliedSkyConfig=nil; self.fogManaged=false; self.postManaged=false; self.lightingManaged=false; self.shadowManaged=false; self.reflectionManaged=false; self.environmentManaged=false; self.managedLights={}
  if self.park then self.park:Destroy(); self.park=nil end
 end
 function Scene:destroy()
