@@ -23,7 +23,7 @@ if previous then
   assert(ok,'Предыдущий редактор не завершился: '..tostring(err))
  else error('Найдено окно Visual Studio без обработчика завершения; перезайди в игру') end
 end
-local app={services=services,config=Config.new(services.HttpService),current=Schema.defaults(),history={},enabled=false,dead=false,name='Custom',description='',gesture=false,dirty=false,faults={},blocked={}}
+local app={services=services,config=Config.new(services.HttpService,Presets.storagePath),current=Schema.defaults(),history={},enabled=false,dead=false,name='Custom',description='',gesture=false,dirty=false,faults={},blocked={}}
 -- Optional executor file helpers only; no filesystem access is required to run.
 local storageRead=type(readfile)=='function' and readfile or nil
 local storageWrite=type(writefile)=='function' and writefile or nil
@@ -74,7 +74,7 @@ function app:activate(category)
   if hadCycle and manual and manual[services.Lighting] and manual[services.Lighting].ClockTime and self.current.lighting.Enabled then self.scene:write('lighting',services.Lighting,'ClockTime',self.current.lighting.ClockTime,self.current.settings.Smooth and self.current.settings.Transition or 0) end
  end
  self.emission:configure(runtime); self.rays:configure(runtime); self.timeline:configure(runtime,category)
- self.blocked={}; self.faults={} 
+ self.blocked={}; self.faults={}
  self.dirty=true
 end
 local shadowFillFields={Depth=true,Darkness=true,Contrast=true,Tint=true,TintStrength=true}
@@ -126,13 +126,13 @@ function app:selectSky(values)
  return self:merge('sky',sky)
 end
 function app:art(name)
- for _,p in ipairs(Presets.art) do if p.name==name then
-  local c=Schema.clone(p.config)
-  if self.current.sky.KeepOnPreset then c.sky=Schema.clone(self.current.sky)
-  elseif self.config.skies[p.name] then c.sky=Schema.clone(self.config.skies[p.name]) end
-  c.settings=Schema.clone(self.current.settings); c.performance=Schema.clone(self.current.performance)
-  self:replace(c,p.name,p.description); return
- end end
+ local preset=Presets.find(name)
+ if not preset then return end
+ local c=Schema.clone(preset.config)
+ local selected=self.current.sky.KeepOnPreset and self.current.sky or self.config.skies[name]
+ c.sky=Presets.skyFor(preset,selected)
+ c.settings=Schema.clone(self.current.settings); c.performance=Schema.clone(self.current.performance)
+ self:replace(c,preset.name,preset.description)
 end
 function app:diagnostics() return Diagnostics.report(self) end
 function app:reset(category) self:merge(category,Schema.defaults()[category]) end
@@ -146,10 +146,15 @@ function app:undo()
  self.current=previousState.config; self.name=previousState.name; self.description=previousState.description
  if previousState.enabled then self:activate() else self:disable() end
 end
-function app:persist(report)
+function app:persist(report,idle)
  local ok,message
- if self.current.settings.FileStorage then ok,message=self.config:save(storageWrite,self.current,self.ui:uiState()) else ok=false; message='Файловое сохранение выключено; используй экспорт JSON' end
- self.dirty=false
+ if self.current.settings.FileStorage then
+  local ui=self.ui:uiState()
+  local saved=self.savedUI
+  if idle and (not storageWrite or (not self.dirty and saved and ui.x==saved.x and ui.y==saved.y and ui.w==saved.w and ui.h==saved.h)) then return true end
+  ok,message=self.config:save(storageWrite,self.current,ui)
+  if ok then self.savedUI=ui; self.dirty=false end
+ else ok=false; message='Файловое сохранение выключено; используй экспорт JSON' end
  if report then self.ui:status(message) end
  return ok
 end
@@ -169,7 +174,7 @@ end
 local shutdown=Instance.new('BindableFunction'); shutdown.Name='Shutdown'; shutdown.OnInvoke=function() app:quit(); return true end; shutdown.Parent=app.ui.gui
 app:activate()
 services.RunService:BindToRenderStep('VES_CameraEffects',Enum.RenderPriority.Camera.Value+1,function(dt)
- if app.dead or app.blocked.MotionBlur then return end
+ if app.dead or app.blocked.MotionBlur or not app.scene.blurConfig or not app.scene.blurConfig.MotionBlur then return end
  local good,why=pcall(app.scene.stepMotion,app.scene,dt)
  if not good then app.blocked.MotionBlur=true; app.faults.MotionBlur=tostring(why) end
 end)
@@ -205,6 +210,6 @@ app.heartbeat=services.RunService.Heartbeat:Connect(function(dt)
   local message=string.format('%s · %.0f FPS · %.1f мс · эффекты %d · частицы ≲ %d',app.enabled and app.name or 'Original',frames/elapsed,1000*elapsed/frames,effectCount,app.spatial.estimated)
   app.ui:metrics(message); frames=0; elapsed=0
  end
- if saveElapsed>=10 and not app.gesture and not app.ui.drag then app:persist(); saveElapsed=0 end
+ if saveElapsed>=10 and not app.gesture and not app.ui.drag then app:persist(false,true); saveElapsed=0 end
 end)
 return app

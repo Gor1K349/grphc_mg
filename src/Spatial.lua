@@ -35,7 +35,7 @@ function Spatial:clear()
  for _,cell in ipairs(self.fog) do cell.p:Destroy() end; self.fog={}
  for _,layer in pairs(self.weatherLayers) do if layer.rain then layer.rain:destroy() end; layer.p:Destroy() end; self.weatherLayers={}; self.weather=nil
  if self.lightning then self.lightning:Destroy(); self.lightning=nil end
- self.estimated=0; self.active=false; self.screenRain=false; self.outdoors=false; self.rainParams=nil
+ self.estimated=0; self.active=false; self.screenRain=false; self.outdoors=false; self.rayQuery=nil; self.queryCharacter=nil; self.queryInitialized=nil
 end
 function Spatial:apply(config)
  local old=self.config; self.config=config; self.active=true
@@ -52,7 +52,7 @@ function Spatial:apply(config)
   local e=cell.e; local layer=(i-1)%f.Layers; local intensity=layer==0 and 1 or f.UpperIntensity
   local texture=assetOr(f.Texture,mistTexture)
   if e.Texture~=texture then e:Clear(); e.Texture=texture end
-  e.Lifetime=NumberRange.new(f.Softness*2); e.Color=ColorSequence.new(Scene.rgb(f.Color)); e.Transparency=fogAlpha(f.Density*intensity*0.52)
+  e.Lifetime=NumberRange.new(f.Softness*2); e.Color=ColorSequence.new(Scene.rgb(f.Color)); e.Transparency=fogAlpha(f.Density*intensity*0.52); cell.opacity=nil
   e.Orientation=Enum.ParticleOrientation.FacingCameraWorldUp; e.LightInfluence=0.3
   e.Size=NumberSequence.new({NumberSequenceKeypoint.new(0,f.CloudSize*0.5),NumberSequenceKeypoint.new(0.5,f.CloudSize),NumberSequenceKeypoint.new(1,f.CloudSize*1.2)})
   e.Squash=NumberSequence.new(-0.9); e.Speed=NumberRange.new(0)
@@ -110,14 +110,23 @@ function Spatial:apply(config)
  if not old then self.acc=1 end
 end
 function Spatial:rayParams()
- local p=RaycastParams.new(); p.FilterType=Enum.RaycastFilterType.Exclude; local list={self.folder}; local ch=self.s.Players.LocalPlayer.Character; if ch then list[#list+1]=ch end; p.FilterDescendantsInstances=list; p.IgnoreWater=false; return p
+ local p=self.rayQuery
+ if not p then
+  p=RaycastParams.new(); p.FilterType=Enum.RaycastFilterType.Exclude; p.IgnoreWater=false
+  self.rayQuery=p
+ end
+ local character=self.s.Players.LocalPlayer.Character
+ if self.queryCharacter~=character or not self.queryInitialized then
+  p.FilterDescendantsInstances=character and {self.folder,character} or {self.folder}
+  self.queryCharacter=character; self.queryInitialized=true
+ end
+ return p
 end
 function Spatial:step(dt)
  if not self.active then return end
  self.clock=self.clock+dt; local c=self.config; local camera=self.s.Workspace.CurrentCamera; if not camera then return end
  local center=camera.CFrame.Position; local f=c.fog
- local params=self.rainParams
- if not params then params=self:rayParams(); self.rainParams=params end
+ local params=self:rayParams()
  for id,layer in pairs(self.weatherLayers) do
   if layer.rain then
    local w=c[id]
@@ -127,42 +136,53 @@ function Spatial:step(dt)
  end
  if self.lightning then self.flash=self.flash-dt; if self.flash<=-self.flashInterval then self.flash=0.16 end; self.lightning.Enabled=self.flash>0; self.lightning.Brightness=math.max(0,self.flash/0.16)*0.35 end
  self.acc=self.acc+dt; if self.acc<1/c.performance.UpdateHz then return end; self.acc=0
- params=self:rayParams(); self.rainParams=params; local count=#self.fog
+ local count=#self.fog
+ local grid=math.max(8,f.CloudSize*0.6)
+ local gridX=math.floor(center.X/grid)*grid
+ local gridZ=math.floor(center.Z/grid)*grid
  for _=1,math.min(6,count) do
   self.cursor=self.cursor%count+1; local i=self.cursor; local cell=self.fog[i]
-  local a=i*2.3999632297; local radius=math.sqrt((i-0.5)/count)*f.Radius; local grid=math.max(8,f.CloudSize*0.6)
+  local a=i*2.3999632297; local radius=math.sqrt((i-0.5)/count)*f.Radius
   local jitter=(random(i+f.Seed)-0.5)*f.Patchiness*grid*2
-  local x=math.floor(center.X/grid)*grid+math.cos(a)*radius+jitter
-  local z=math.floor(center.Z/grid)*grid+math.sin(a)*radius-jitter
+  local x=gridX+math.cos(a)*radius+jitter
+  local z=gridZ+math.sin(a)*radius-jitter
   local hit=self.s.Workspace:Raycast(Vector3.new(x,center.Y+45,z),Vector3.new(0,-190,0),params)
   local valid=false; local position
   if hit and hit.Normal.Y>0.65 and hit.Material~=Enum.Material.Water then
    local mat=hit.Material.Name
    local surface=hit.Instance==self.s.Workspace.Terrain or mat=='Grass' or mat=='LeafyGrass' or mat=='Ground' or mat=='Mud' or mat=='Sand' or mat=='Snow' or (f.UrbanSurfaces and (mat=='Concrete' or mat=='Asphalt' or mat=='Cobblestone' or mat=='Pavement'))
-   local high=f.Distribution=='Elevated' or (f.Distribution=='Mixed' and i%3==0)
-   local height=high and (f.MinAltitude+random(i*5+f.Seed)*(f.MaxAltitude-f.MinAltitude)) or f.Height
-   position=hit.Position+Vector3.new(0,height+cell.layer*f.Thickness/f.Layers,0)
-   local ceiling=self.s.Workspace:Raycast(hit.Position+Vector3.new(0,0.2,0),Vector3.new(0,math.max(60,height+5),0),params)
    local patch=random(math.floor(x/grid)*17+math.floor(z/grid)*47+f.Seed)
-   valid=surface and not ceiling and math.abs(hit.Position.Y-center.Y)<120 and patch>=f.Patchiness*0.3
-   local opacity=f.Density*(0.45-f.Irregularity*0.2+patch*f.Irregularity*0.4)*(cell.layer==0 and 1 or f.UpperIntensity)
-   local distance=(position-center).Magnitude
-   local near=math.clamp((distance-f.CloudSize*0.33)/math.max(8,f.CloudSize*0.9),0,1)
-   local far=math.clamp((f.Radius+f.CloudSize-distance)/f.CloudSize,0,1)
-   local distanceFade=near*near*(3-2*near)*far
-   cell.e.Transparency=fogAlpha(math.clamp(opacity*distanceFade*0.95,0,0.52))
+   if surface and math.abs(hit.Position.Y-center.Y)<120 and patch>=f.Patchiness*0.3 then
+    local high=f.Distribution=='Elevated' or (f.Distribution=='Mixed' and i%3==0)
+    local height=high and (f.MinAltitude+random(i*5+f.Seed)*(f.MaxAltitude-f.MinAltitude)) or f.Height
+    local ceiling=self.s.Workspace:Raycast(hit.Position+Vector3.new(0,0.2,0),Vector3.new(0,math.max(60,height+5),0),params)
+    if not ceiling then
+     valid=true
+     position=hit.Position+Vector3.new(0,height+cell.layer*f.Thickness/f.Layers,0)
+     local opacity=f.Density*(0.45-f.Irregularity*0.2+patch*f.Irregularity*0.4)*(cell.layer==0 and 1 or f.UpperIntensity)
+     local distance=(position-center).Magnitude
+     local near=math.clamp((distance-f.CloudSize*0.33)/math.max(8,f.CloudSize*0.9),0,1)
+     local far=math.clamp((f.Radius+f.CloudSize-distance)/f.CloudSize,0,1)
+     local distanceFade=near*near*(3-2*near)*far
+     local fade=math.clamp(opacity*distanceFade*0.95,0,0.52)
+     if cell.opacity~=fade then cell.opacity=fade; cell.e.Transparency=fogAlpha(fade) end
+    end
+   end
   end
   if valid then
    if not cell.valid or (cell.p.Position-position).Magnitude>grid*1.4 then cell.e:Clear() end
-   cell.p.Position=position; cell.e.Enabled=true
-  else if cell.valid then cell.e:Clear() end; cell.e.Enabled=false end
+   if cell.p.Position~=position then cell.p.Position=position end
+   if not cell.e.Enabled then cell.e.Enabled=true end
+  elseif cell.valid then cell.e:Clear(); cell.e.Enabled=false end
   cell.valid=valid
  end
  local roof=self.s.Workspace:Raycast(center,Vector3.new(0,70,0),params); self.outdoors=roof==nil
  for id,layer in pairs(self.weatherLayers) do
   local w=c[id]; local r=recipes[w.Mode]; local position=center+Vector3.new(0,r.air and 0 or 18,0)
   if (layer.p.Position-position).Magnitude>w.Radius or (r.fall and layer.e.Enabled and roof) then layer.e:Clear() end
-  layer.p.Position=position; layer.e.Enabled=self.outdoors and not layer.rain
+  if layer.p.Position~=position then layer.p.Position=position end
+  local enabled=self.outdoors and not layer.rain
+  if layer.e.Enabled~=enabled then layer.e.Enabled=enabled end
   if roof and layer.rain then layer.rain:clear() end
   local gust=1+math.sin(self.clock*0.71)*w.Turbulence
   local angle=math.rad(w.Direction); local wind=w.Wind*(r.wind or 1)*gust

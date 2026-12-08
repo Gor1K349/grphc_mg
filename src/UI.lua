@@ -21,7 +21,7 @@ function UI.new(app)
  round(self.window,14); make('UIStroke',{Color=Color3.fromRGB(64,85,107),Thickness=1,Transparency=0.2},self.window)
  make('UIGradient',{Color=ColorSequence.new(colors.panel,colors.bg),Rotation=35},self.window)
  self.top=make('Frame',{Size=UDim2.new(1,0,0,58),BackgroundColor3=colors.panel,BackgroundTransparency=0.1,Active=true},self.window)
- local title=label(self.top,'VISUAL STUDIO CLASSIC  /  1.1.7',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
+ local title=label(self.top,Presets.title,16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
  local actions={{'—',function() self:toggleMinimize() end},{'□',function() self:toggleMaximize() end},{'×',function() self.app:quit() end}}
  for i,a in ipairs(actions) do
   local button=self:button(self.top,a[1],a[2],false)
@@ -395,8 +395,17 @@ function UI:createDecor()
  self.flare=make('Frame',{Name='SunFlare',Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=false},self.decor)
  self.flareSpots={}
  self.grain={}; self.drops={}
- for i=1,80 do local f=make('Frame',{Size=UDim2.fromOffset(2,2),BorderSizePixel=0,BackgroundColor3=i%2==0 and Color3.new(1,1,1) or Color3.new(0,0,0),Visible=false},self.decor); self.grain[i]=f end
- for i=1,12 do local f=make('Frame',{Size=UDim2.fromOffset(3,12+i%4*5),BackgroundColor3=colors.accent,BackgroundTransparency=0.82,BorderSizePixel=0,Visible=false},self.decor); round(f,5); self.drops[i]=f end
+end
+function UI:createGrain()
+ for i=1,80 do
+  self.grain[i]=make('Frame',{Size=UDim2.fromOffset(2,2),BorderSizePixel=0,BackgroundColor3=i%2==0 and Color3.new(1,1,1) or Color3.new(0,0,0),Visible=false},self.decor)
+ end
+end
+function UI:createDrops()
+ for i=1,12 do
+  local f=make('Frame',{Size=UDim2.fromOffset(3,12+i%4*5),BackgroundColor3=colors.accent,BackgroundTransparency=0.82,BorderSizePixel=0,Visible=false},self.decor)
+  round(f,5); self.drops[i]=f
+ end
 end
 function UI:updateVignette(post,active)
  local layer=self.vignette
@@ -492,12 +501,31 @@ function UI:step(dt)
  self.grainClock=(self.grainClock or 0)+dt
  if self.grainClock>=0.12 then
   self.grainClock=0
-  for _,f in ipairs(self.grain) do f.Visible=postActive and post.Grain; if f.Visible then f.Position=UDim2.fromScale(math.random(),math.random()); f.BackgroundTransparency=1-post.GrainIntensity end end
+  local show=postActive and post.Grain
+  if show then
+   if #self.grain==0 then self:createGrain() end
+   for _,f in ipairs(self.grain) do
+    if not f.Visible then f.Visible=true end
+    f.Position=UDim2.fromScale(math.random(),math.random())
+    local transparency=1-post.GrainIntensity
+    if f.BackgroundTransparency~=transparency then f.BackgroundTransparency=transparency end
+   end
+  elseif self.grainShown then
+   for _,f in ipairs(self.grain) do f.Visible=false end
+  end
+  self.grainShown=show
  end
- for i,f in ipairs(self.drops) do
-  f.Visible=active and self.app.spatial.screenRain and self.app.spatial.outdoors==true
-  if f.Visible then f.Position=UDim2.fromScale((i*0.61803)%1,(self.decorClock*0.17+i*0.312)%1) end
+ local showDrops=active and self.app.spatial.screenRain and self.app.spatial.outdoors==true
+ if showDrops then
+  if #self.drops==0 then self:createDrops() end
+  for i,f in ipairs(self.drops) do
+   if not f.Visible then f.Visible=true end
+   f.Position=UDim2.fromScale((i*0.61803)%1,(self.decorClock*0.17+i*0.312)%1)
+  end
+ elseif self.dropsShown then
+  for _,f in ipairs(self.drops) do f.Visible=false end
  end
+ self.dropsShown=showDrops
 end
 function UI:destroy()
  if self.closeProbe then self.closeProbe() end

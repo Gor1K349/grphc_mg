@@ -18,7 +18,11 @@ local function vec(x,y,z,kind) return setmetatable({_type=kind or 'Vector3',X=x 
 function vectorMT.__add(a,b) return vec(a.X+b.X,a.Y+b.Y,a.Z+b.Z,a._type) end
 function vectorMT.__sub(a,b) return vec(a.X-b.X,a.Y-b.Y,a.Z-b.Z,a._type) end
 function vectorMT.__mul(a,b) return vec(a.X*b,a.Y*b,a.Z*b,a._type) end
-CFrame={lookAt=function(position,target) return {Position=position,LookVector=(target-position).Unit} end}
+local frameMT={}
+function frameMT.__add(cf,offset)
+ return setmetatable({Position=cf.Position+offset,LookVector=cf.LookVector},frameMT)
+end
+CFrame={lookAt=function(position,target) return setmetatable({Position=position,LookVector=(target-position).Unit},frameMT) end}
 function vectorMT.__unm(a) return vec(-a.X,-a.Y,-a.Z,a._type) end
 function vectorMT.__eq(a,b) return a.X==b.X and a.Y==b.Y and a.Z==b.Z end
 Vector3={new=function(x,y,z) return vec(x,y,z) end}; Vector2={new=function(x,y) return vec(x,y,0,'Vector2') end}
@@ -127,6 +131,13 @@ terrain.WaterColor=Color3.fromRGB(20,80,100); terrain.WaterTransparency=0.5; ter
 local lighting=services.Lighting
 lighting.GetSunDirection=function() return Vector3.new(0.4,0.8,0.2).Unit end; lighting.LightingStyle=Enum.LightingStyle.Realistic; lighting.ClockTime=12; lighting.ExposureCompensation=0; lighting.Ambient=Color3.fromRGB(127,127,127); lighting.OutdoorAmbient=lighting.Ambient
 lighting.ColorShift_Top=Color3.new(); lighting.ColorShift_Bottom=Color3.new(); lighting.EnvironmentDiffuseScale=0; lighting.EnvironmentSpecularScale=0; lighting.GeographicLatitude=40; lighting.GlobalShadows=true; lighting.ShadowSoftness=0.2; lighting.FogStart=0; lighting.FogEnd=100000; lighting.FogColor=Color3.new(1,1,1)
+services.Workspace.BulkMoveTo=function(_,parts,frames,mode)
+ assert(#parts==#frames and mode==Enum.BulkMoveMode.FireCFrameChanged)
+ for i,p in ipairs(parts) do
+  assert(p.Name=='VES_RainStreak' and p:IsDescendantOf(services.Workspace),'moves only active decorative drops')
+  p.CFrame=frames[i]; p.Position=frames[i].Position
+ end
+end
 services.Workspace.Raycast=function(_,origin,direction)
  if direction.Y<0 then return {Position=Vector3.new(origin.X,0,origin.Z),Normal=Vector3.new(0,1,0),Material=Enum.Material.Grass,Instance=terrain} end
  return nil

@@ -4,22 +4,26 @@
 
 ## Две сборки
 
-**Classic** использует 28 графических пресетов и небо из 1.1.3. Движок эффектов и настройки облаков взяты из 1.1.6. Настройки сохраняются отдельно от текущей сборки.
+**Classic** использует 28 графических пресетов и небо из 1.1.3. Настройки облаков взяты из 1.1.6. Настройки сохраняются отдельно от текущей сборки.
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/grphc_mg/visuals-1.1.7/dist/VisualEnhancementStudio.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/grphc_mg/visuals-1.1.8/dist/VisualEnhancementStudio.luau"))()
 ```
 
-**Current** — оригинальная сборка 1.1.6 с изменёнными пресетами и своим небом.
+**Current** использует пресеты и небо из 1.1.6. Обе сборки используют оптимизированный движок эффектов 1.1.8.
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/grphc_mg/visuals-1.1.7/current/VisualEnhancementStudio.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/grphc_mg/visuals-1.1.8/current/VisualEnhancementStudio.luau"))()
 ```
 
 Строка предназначена для среды с `loadstring` и `game:HttpGet`. В Roblox Studio эти функции для запуска редактора не нужны: вставь **весь** `dist/VisualEnhancementStudio.luau` в `LocalScript` внутри `StarterPlayer → StarterPlayerScripts`, затем нажми Play. Для модульной разработки есть `default.project.json` (Rojo).
 
 Potassium здесь не запускался. Архив содержит EXE, три runtime-DLL и ярлыки, без документации Luau API. Совместимость с конкретной версией Potassium не подтверждена. Скрипт использует обычные объекты Roblox, не скрывает свою работу и не обходит античит. Отсутствие санкций при использовании инжектора не гарантируется. См. [отчёт](docs/COMPATIBILITY.md).
 
+
+## Оптимизация в 1.1.8
+
+Дождевые капли перемещаются пакетом, сохраняют свою форму, цвет, плотность и столкновения. На каждом кадре обрабатываются только активные переходы свойств. Туман пропускает проверки потолка в местах, где частицы уже исключены поверхностью или дальностью. Неактивные экранные эффекты не создают лишние элементы, а автосохранение записывает изменения настроек и окна.
 
 ## История текущей сборки 1.1.6
 
@@ -109,7 +113,7 @@ python tools/test.py
 | `src/Diagnostics.lua` | Состояние рендера, причины ограничений и ошибки |
 | `src/main.client.lua` | Запуск, повторный запуск, история, главный обработчик, завершение |
 | `dist/VisualEnhancementStudio.luau` | Сборка Classic для клиента |
-| `current/VisualEnhancementStudio.luau` | Сборка Current из ветки visuals-1.1.6 |
+| `current/VisualEnhancementStudio.luau` | Сборка Current с пресетами из 1.1.6 |
 | `assets/skies/` | 9 наборов сгенерированного неба и шаблоны Asset ID |
 | `tests/` | Детерминированные тесты с имитацией API Roblox |
 

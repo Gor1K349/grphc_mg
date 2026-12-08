@@ -40,8 +40,8 @@ function Scene.new(services)
 end
 function Scene:write(group,o,key,value,seconds)
  -- nil is a real value for Parent; use detach() for that case.
- local ok=self.state:write(o,key,value,seconds)
- if ok then
+ local ok,tracked=self.state:write(o,key,value,seconds)
+ if ok and (tracked~=false or (group=='lighting' and key=='ClockTime')) then
   self.groups[group]=self.groups[group] or {}; local g=self.groups[group]
   g[o]=g[o] or {}; g[o][key]=true
  end
@@ -368,12 +368,15 @@ function Scene:step(dt)
   if sky.elapsed>=6 then sky.state='fallback'; sky.timedOut=true; sky.refresh=true end
  end
  if sky and sky.refresh then sky.refresh=false; self:applySky(self.appliedSkyConfig,0) end
- local limit=self.config.performance.WorldBatch
- for _=1,limit do
-  local o=self.queue[self.head]; if not o then self.queue={}; self.head=1; break end
-  self.queue[self.head]=false; self.head=self.head+1
-  if o.Parent and self.index[o] then self:world(o) end
+ if self.queue[self.head] then
+  local limit=self.config.performance.WorldBatch
+  for _=1,limit do
+   local o=self.queue[self.head]; if not o then break end
+   self.queue[self.head]=false; self.head=self.head+1
+   if o.Parent and self.index[o] then self:world(o) end
+  end
  end
+ if self.head>1 and self.queue[self.head]==nil then self.queue={}; self.head=1 end
  -- Time lock is opt-in; no other game property is continuously reasserted.
  if self.refreshRequested and self.head==1 and #self.queue==0 then self.refreshRequested=false; self:refreshWorld() end
  if self.reflectionManaged and self.config.reflection.Enabled and self.config.reflection.AutoWet then

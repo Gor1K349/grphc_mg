@@ -10,6 +10,11 @@ check(not Schema.validate({fog={Cells=4.5}})); check(not Schema.validate({sky={S
 check(not Schema.validate({fog={FogStart=500,FogEnd=100}})); check(not Schema.validate({post={Bloom='yes'}}))
 check(not Schema.validate({grading={TintColor={1,2,300}}})); check(Schema.asset('123')=='rbxassetid://123')
 local s=State.new(); local o=Instance.new('Part'); o.Reflectance=0.1
+s:write(o,'Reflectance',0.1); check(next(s.records)==nil,'no ownership record for an already matching property')
+local writes=0; local signal=o:GetPropertyChangedSignal('Reflectance'):Connect(function() writes=writes+1 end)
+s:write(o,'Reflectance',0.2); s:write(o,'Reflectance',0.2); s:step(0.1)
+check(writes==1 and next(s.tweens)==nil,'unchanged properties are not written and idle properties are not stepped')
+signal:Disconnect(); s:restore()
 s:write(o,'Reflectance',0.4); s:write(o,'Reflectance',0.6); s:restore(); check(o.Reflectance==0.1,'restore initial baseline')
 s:write(o,'Reflectance',0.4); o.Reflectance=0.7; s:restore(); check(o.Reflectance==0.7,'preserve newer game state')
 s:write(o,'Reflectance',0.8,1); s:step(0.5); check(o.Reflectance>0.7 and o.Reflectance<0.8,'interpolation'); o.Reflectance=0.2; s:step(0.5); s:restore(); check(o.Reflectance==0.2,'cancel tween on external write')
@@ -199,6 +204,7 @@ app3:edit('weather','Mode','Rain')
 local rainLayer=app3.spatial.weatherLayers.weather
 for _=1,6 do MOCK.services.RunService.Heartbeat:Fire(0.08) end
 local streak=rainLayer.rain.drops[1].part
+check(rainLayer.rain.bulkAvailable and #rainLayer.rain.moveParts==rainLayer.rain.count,'visible drops share the batch movement path')
 check(rainLayer.rain.count>0 and not rainLayer.e.Enabled and streak.Size.X<0.05 and streak.Size.Z>streak.Size.X*7,
  'rain uses thin geometry and disables the sprite emitter')
 local previousRay=MOCK.services.Workspace.Raycast
@@ -369,3 +375,19 @@ classic:art('Melancholic Blue')
 check(classic.current.lighting.ClockTime==16.9 and not classic.current.fog.Enabled,'Classic applies the original Melancholic Blue')
 classic:quit()
 print('PASS standalone editions and isolated saves; '..checks..' total assertions')
+
+local saves=0
+writefile=function(path)
+ check(path=='VXNQR_VisualStudio_Classic_v1.json','Classic autosave path')
+ saves=saves+1
+end
+local autosave=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+MOCK.services.RunService.Heartbeat:Fire(10)
+MOCK.services.RunService.Heartbeat:Fire(10)
+check(saves==1,'idle autosave avoids repeating identical data')
+autosave.ui.window.Position=UDim2.fromOffset(135,125)
+MOCK.services.RunService.Heartbeat:Fire(10)
+check(saves==2,'moving the window still autosaves its new position')
+autosave:quit()
+writefile=nil
+print('PASS pooled rain movement, property updates and autosave; '..checks..' total assertions')

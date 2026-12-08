@@ -23,6 +23,7 @@ def run(source=None,path=None,syntax=False):
     if status: raise AssertionError(message.decode() if message else f'Lua status {status}')
 for path in sorted((ROOT/'src').glob('*.lua')): run(path=path,syntax=True)
 run(path=ROOT/'dist/VisualEnhancementStudio.luau',syntax=True)
+run(path=ROOT/'current/VisualEnhancementStudio.luau',syntax=True)
 print('PASS syntax: all source files and bundled script',flush=True)
 preamble=f"ROOT={str(ROOT)!r}\n"
 run(source=preamble+(ROOT/'tests/mock.lua').read_text()+'\n'+(ROOT/'tests/spec.lua').read_text())
@@ -31,6 +32,7 @@ import sys
 sys.path.insert(0,str(ROOT/'tools'))
 from build import bundle
 assert (ROOT/'dist/VisualEnhancementStudio.luau').read_text()==bundle()
+assert (ROOT/'current/VisualEnhancementStudio.luau').read_text()==bundle(current=True)
 code='\n'.join(p.read_text() for p in (ROOT/'src').glob('*.lua'))
 for forbidden in ['sethiddenproperty','getrawmetatable','hookfunction','FireServer','InvokeServer','loadstring','HttpGet','Drawing.new','setfpscap','GlobalWind =','CanCollide = false']:
     assert forbidden not in code, forbidden
