@@ -86,7 +86,11 @@ function Timeline:step(dt)
   table.sort(entries,function(a,b) return a.Mode<b.Mode end)
   for i,id in ipairs({'weather','weather2','weather3'}) do out[id]=entries[i] or Schema.clone(c[id]); if not entries[i] then out[id].Enabled=false end end
  end
- if d.Sky and not c.sky.KeepOnPreset then local chosen=t<0.5 and from or to; out.sky=Schema.clone(self.skies[chosen.name] or chosen.config.sky) end
+ if d.Sky then
+  local chosen=t<0.5 and from or to
+  local selected=c.sky.KeepOnPreset and c.sky or self.skies[chosen.name]
+  out.sky=Presets.skyFor(chosen,selected)
+ end
  -- Spatial counters are discrete; mixed colours are kept as floats for rendering only.
  for _,key in ipairs({'Cells','Layers','Seed'}) do out.fog[key]=math.floor(out.fog[key]+0.5) end
  out.settings.Smooth=c.settings.Smooth; out.settings.Transition=1/d.UpdateHz

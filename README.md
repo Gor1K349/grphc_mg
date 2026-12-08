@@ -5,13 +5,18 @@
 ## Запуск одной строкой
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/grphc_mg/visuals-1.1.5/dist/VisualEnhancementStudio.luau?v=1.1.5"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Gor1K349/grphc_mg/visuals-1.1.6/dist/VisualEnhancementStudio.luau?v=1.1.6"))()
 ```
 
 Строка предназначена для среды с `loadstring` и `game:HttpGet`. В Roblox Studio эти функции для запуска редактора не нужны: вставь **весь** `dist/VisualEnhancementStudio.luau` в `LocalScript` внутри `StarterPlayer → StarterPlayerScripts`, затем нажми Play. Для модульной разработки есть `default.project.json` (Rojo).
 
 Potassium здесь не запускался. Архив содержит EXE, три runtime-DLL и ярлыки, без документации Luau API. Совместимость с конкретной версией Potassium не подтверждена. Скрипт использует обычные объекты Roblox, не скрывает свою работу и не обходит античит. Отсутствие санкций при использовании инжектора не гарантируется. См. [отчёт](docs/COMPATIBILITY.md).
 
+
+## Что изменилось в 1.1.6
+
+- **Melancholic Blue** включает солнце даже с закреплённой картой неба. Мягкое прохладное освещение и синяя дымка сохраняются.
+- **Soft Blue Hour**, **Nostalgic Dawn**, **Melancholic Twilight** и **Nostalgic Twilight** получили индивидуальные настройки освещения, цвета, облаков и дымки по референсам. Для **Nostalgic Twilight** включены тёплые солнечные лучи.
 
 ## Что изменилось в 1.1.5
 

@@ -108,10 +108,71 @@ for i,grade in ipairs(P.grades) do
  cfg.post.Vignette=true; cfg.post.VignetteIntensity=i==1 and 0.24 or 0.18
  P.art[#P.art+1]={name=grade.name,description=grade.description,config=cfg}
 end
+local referenceLooks={
+ ['Soft Blue Hour']={
+  sky='Golden Sunrise',
+  config={
+   lighting={ClockTime=18.45,Brightness=1.6,ExposureCompensation=0.16,Ambient={86,111,144},OutdoorAmbient={143,164,188},ColorShift_Top={255,190,181}},
+   atmosphere={Color={183,198,231},Decay={234,167,168},Density=0.30,Haze=2.2,Glare=0.06},
+   sky={Sun=false,Moon=false,StarCount=0},
+   clouds={Cover=0.23,Density=0.42,Color={237,211,224}},
+   grading={TintColor={237,245,255},Saturation=-0.08,Contrast=-0.05},
+   post={SunRays=false,BloomIntensity=0.10},
+  },
+ },
+ ['Nostalgic Dawn']={
+  sky='Golden Sunset',
+  config={
+   lighting={ClockTime=6.28,Brightness=1.7,ExposureCompensation=0.13,Ambient={70,90,120},OutdoorAmbient={125,148,174},ColorShift_Top={255,184,121}},
+   atmosphere={Color={178,197,225},Decay={240,160,119},Density=0.32,Haze=2.45,Glare=0.18},
+   sky={SunAngularSize=7,Moon=false,StarCount=0},
+   clouds={Cover=0.29,Density=0.55,Color={234,201,178}},
+   fog={Enabled=true,Color={155,181,214},Density=0.52,Height=1.4,Thickness=6,Layers=3,UpperIntensity=0.32,CloudSize=37,Radius=135,Cells=38,Speed=0.55},
+   grading={TintColor={239,244,255},Saturation=-0.14,Contrast=0.015},
+   post={SunIntensity=0.09,SunSpread=0.66,BloomIntensity=0.14},
+  },
+ },
+ ['Melancholic Twilight']={
+  sky='Mountain Sky',
+  config={
+   lighting={ClockTime=18.78,Brightness=1.35,ExposureCompensation=0.24,Ambient={67,97,128},OutdoorAmbient={111,147,178},ColorShift_Top={179,204,238}},
+   atmosphere={Color={166,192,218},Decay={110,145,187},Density=0.33,Haze=2.6,Glare=0.03},
+   sky={Sun=false,Moon=false,StarCount=0},
+   clouds={Cover=0.30,Density=0.57,Color={201,212,227}},
+   fog={Enabled=true,Color={167,195,224},Density=0.48,Distribution='Mixed',Height=1.8,Thickness=7,MinAltitude=5,MaxAltitude=17,CloudSize=38,Radius=150,Cells=39,Speed=0.45},
+   grading={TintColor={215,235,255},Saturation=-0.20,Contrast=0.055},
+   post={SunRays=false,BloomIntensity=0.09},
+   water={Enabled=true,WaterColor={74,113,147},WaterReflectance=0.72,WaterWaveSize=0.08,WaterWaveSpeed=7},
+  },
+ },
+ ['Nostalgic Twilight']={
+  sky='Clear Summer',
+  config={
+   lighting={ClockTime=17.42,Brightness=2.25,ExposureCompensation=0.12,Ambient={61,82,117},OutdoorAmbient={124,149,176},ColorShift_Top={255,187,115}},
+   atmosphere={Color={163,192,224},Decay={232,155,105},Density=0.28,Haze=1.72,Glare=0.34},
+   sky={SunAngularSize=9,Moon=false,StarCount=0},
+   clouds={Cover=0.18,Density=0.43,Color={224,210,198}},
+   fog={Enabled=true,Color={154,184,218},Density=0.39,Height=1.8,Thickness=7,CloudSize=34,Radius=128,Cells=32,Speed=0.55},
+   grading={TintColor={237,245,255},Saturation=-0.07,Contrast=0.12},
+   post={SunIntensity=0.16,SunSpread=0.73,LensFlare=true,LensFlareIntensity=0.29,BloomIntensity=0.18},
+   rays={Sun=true,SunColor={255,210,154},Count=10,Length=55,Width=4,Opacity=0.055},
+  },
+ },
+ ['Melancholic Blue']={
+  sky='Clear Summer',
+  config={
+   lighting={ClockTime=15.78,Brightness=2.0,ExposureCompensation=0.20,Ambient={69,94,129},OutdoorAmbient={133,156,182},ColorShift_Top={214,234,255}},
+   atmosphere={Color={172,202,229},Decay={105,151,192},Density=0.30,Haze=1.9,Glare=0.24},
+   sky={CelestialBodiesShown=true,Sun=true,SunAngularSize=10.5,Moon=false,StarCount=0},
+   clouds={Cover=0.15,Density=0.40,Color={211,228,245}},
+   fog={Enabled=true,Color={156,191,224},Density=0.36,Height=1.8,Thickness=6,CloudSize=34,Radius=115,Cells=32,Speed=0.45},
+   grading={TintColor={218,236,255},Saturation=-0.18,Contrast=0.07},
+   post={SunIntensity=0.085,SunSpread=0.68,BloomIntensity=0.16},
+  },
+ },
+}
 local originalSkies={
- ['Nostalgic Twilight']='Golden Sunset', ['Melancholic Blue']='Overcast',
- ['Blue Hour']='Blue Hour', ['Soft Blue Hour']='Morning Mist',
- ['Nostalgic Dawn']='Golden Sunrise', ['Melancholic Twilight']='Starry Night',
+ ['Blue Hour']='Blue Hour',
  ['Morning Serenity']='Golden Sunrise', ['Mountain Serenity']='Mountain Sky',
  ['Cinematic Realism']='Clear Summer',
 }
@@ -120,7 +181,8 @@ for _,p in ipairs(P.art) do
  cfg.shadows.Artificial=true; cfg.shadows.Characters=true; cfg.shadows.Environment=true
  local time=cfg.lighting.ClockTime
  local mode=cfg.weather.Enabled and cfg.weather.Mode or nil
- local sky=originalSkies[p.name]
+ local reference=referenceLooks[p.name]
+ local sky=reference and reference.sky or originalSkies[p.name]
  if not sky then
   if mode=='Thunderstorm' then sky='Stormy Sky'
   elseif time>=22 or time<5 then sky='Starry Night'
@@ -146,9 +208,23 @@ for _,p in ipairs(P.art) do
  elseif sky=='Mountain Sky' then
   cloud.Cover=0.41; cloud.Density=0.74
  end
+ if reference then
+  for group,values in pairs(reference.config) do
+   for key,value in pairs(values) do cfg[group][key]=value end
+  end
+  cfg.sky.Yaw=math.floor(cfg.lighting.ClockTime*15+0.5)%360
+ end
 end
 P.names={}
 for _,p in ipairs(P.art) do P.names[#P.names+1]=p.name end
 for _,field in ipairs(Schema.groups.dynamics.fields) do if field.key=='From' or field.key=='To' then field.options=P.names end end
 function P.find(name) for _,p in ipairs(P.art) do if p.name==name then return p end end end
+function P.skyFor(preset,selected)
+ local sky=Schema.clone(selected or preset.config.sky)
+ if preset.name=='Melancholic Blue' then
+  sky.Enabled=true; sky.CelestialBodiesShown=true; sky.Sun=true
+  sky.SunAngularSize=preset.config.sky.SunAngularSize; sky.SunTextureId=''
+ end
+ return sky
+end
 return P

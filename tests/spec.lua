@@ -116,6 +116,16 @@ check(app3.scene.nodes.sky.SkyboxFt=='rbxasset://textures/sky/sky512_ft.tex','em
 app3:edit('sky','UseOriginalTextures',true); check(app3.scene.nodes.sky.SkyboxFt=='rbxassetid://123','original texture option')
 app3:edit('sky','UseOriginalTextures',false)
 app3:edit('sky','KeepOnPreset',false); app3:art('Midnight Silver'); check(app3.current.sky.StarCount==4500,'art preset applies its sky')
+local blue=Presets.find('Melancholic Blue').config
+check(blue.sky.CelestialBodiesShown and blue.sky.Sun and blue.fog.Enabled and blue.clouds.Cover<0.25,'Melancholic Blue enables unobstructed sun and cool fog')
+local softBlue=Presets.find('Soft Blue Hour').config
+check(softBlue.clouds.Color[1]>softBlue.clouds.Color[3] and softBlue.grading.Contrast<0 and not softBlue.sky.Sun,'Soft Blue Hour uses pastel clouds and soft contrast')
+local dawn=Presets.find('Nostalgic Dawn').config
+check(dawn.lighting.ClockTime<7 and dawn.fog.Enabled and dawn.fog.Layers>=3,'Nostalgic Dawn uses layered sunrise fog')
+local coldTwilight=Presets.find('Melancholic Twilight').config
+check(coldTwilight.fog.Distribution=='Mixed' and coldTwilight.water.Enabled and not coldTwilight.sky.Sun,'Melancholic Twilight uses cold mist and reflections')
+local warmTwilight=Presets.find('Nostalgic Twilight').config
+check(warmTwilight.post.SunRays and warmTwilight.rays.Sun and warmTwilight.fog.Enabled,'Nostalgic Twilight combines warm rays and cool fog')
 local nightFront=app3.scene.nodes.sky.SkyboxFt
 app3:art('Cinematic Realism')
 check(app3.scene.nodes.sky.SkyboxFt~=nightFront,'art preset changes actual cubemap faces')
@@ -123,6 +133,13 @@ app3:selectSky(Presets.skies[4].sky)
 local pinned=app3.scene.nodes.sky.SkyboxFt
 app3:art('Cinematic Realism')
 check(app3.current.sky.KeepOnPreset and app3.scene.nodes.sky.SkyboxFt==pinned,'manual sky selection survives art presets')
+local overcast=Presets.skies[6].sky
+app3:selectSky(overcast)
+app3:art('Melancholic Blue')
+check(app3.scene.nodes.sky.CelestialBodiesShown and app3.scene.nodes.sky.SunAngularSize>0
+ and app3.scene.nodes.sky.SkyboxFt==overcast.SkyboxFt and app3.current.sky.KeepOnPreset,'Melancholic Blue restores the visible sun without discarding the pinned cubemap')
+app3:selectSky(Presets.skies[4].sky)
+app3:art('Cinematic Realism')
 local mistMap=Presets.skies[3].sky
 MOCK.fetch[mistMap.SkyboxFt]=Enum.AssetFetchStatus.Failure
 app3:selectSky(mistMap)
@@ -233,6 +250,11 @@ timeConfig.sky=Schema.clone(Presets.skies[4].sky); timeConfig.sky.KeepOnPreset=t
 timeline:configure(timeConfig,'sky')
 frame=timeline:step(0.5)
 check(frame.sky.SkyboxFt==timeConfig.sky.SkyboxFt,'dynamic preset respects pinned cubemap')
+timeConfig.sky=Schema.clone(overcast); timeConfig.sky.KeepOnPreset=true
+timeConfig.dynamics.To='Melancholic Blue'
+timeline:configure(timeConfig,'dynamics')
+frame=timeline:step(60)
+check(frame.sky.CelestialBodiesShown and frame.sky.Sun and frame.sky.SkyboxFt==timeConfig.sky.SkyboxFt,'Melancholic Blue transition honors sky pin while restoring sun')
 app3:edit('timeline','Enabled',true); app3:edit('timeline','StartTime',7); MOCK.services.RunService.Heartbeat:Fire(1); check(MOCK.lighting.ClockTime>7,'cycle integrated with bundle')
 app3:edit('dynamics','Enabled',true); local historySize=#app3.history
 for _=1,30 do MOCK.services.RunService.Heartbeat:Fire(0.1) end

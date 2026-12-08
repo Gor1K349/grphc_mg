@@ -126,13 +126,13 @@ function app:selectSky(values)
  return self:merge('sky',sky)
 end
 function app:art(name)
- for _,p in ipairs(Presets.art) do if p.name==name then
-  local c=Schema.clone(p.config)
-  if self.current.sky.KeepOnPreset then c.sky=Schema.clone(self.current.sky)
-  elseif self.config.skies[p.name] then c.sky=Schema.clone(self.config.skies[p.name]) end
-  c.settings=Schema.clone(self.current.settings); c.performance=Schema.clone(self.current.performance)
-  self:replace(c,p.name,p.description); return
- end end
+ local preset=Presets.find(name)
+ if not preset then return end
+ local c=Schema.clone(preset.config)
+ local selected=self.current.sky.KeepOnPreset and self.current.sky or self.config.skies[name]
+ c.sky=Presets.skyFor(preset,selected)
+ c.settings=Schema.clone(self.current.settings); c.performance=Schema.clone(self.current.performance)
+ self:replace(c,preset.name,preset.description)
 end
 function app:diagnostics() return Diagnostics.report(self) end
 function app:reset(category) self:merge(category,Schema.defaults()[category]) end
