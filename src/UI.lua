@@ -349,6 +349,14 @@ function UI:show(tab)
  elseif tab=='sky' then self:skyLibrary()
  elseif Schema.groups[tab] then
   if tab=='shadows' then
+   self:button(self.body,'Настроить только тени · HDR Contrast',function()
+    local values=Schema.clone(self.app.current.shadows)
+    local hdr=Presets.find('HDR Contrast').config.shadows
+    for _,key in ipairs({'Enabled','GlobalShadows','GradeShadows','ShadowSoftness','Depth','Darkness','Contrast','Tint','TintStrength','Saturation','OutdoorLift'}) do
+     values[key]=Schema.clone(hdr[key])
+    end
+    self.app:merge('shadows',values); self:show('shadows')
+   end,true)
    self:button(self.body,'Проверить тень лампы · A/B',function()
     if self.closeProbe then self.closeProbe() end
     self.closeProbe=ShadowProbe.open(self.gui,self.app.scene.folder,function()
@@ -367,7 +375,23 @@ function UI:show(tab)
   end
   self:category(tab)
   if tab=='weather' then self:category('weather2'); self:category('weather3') end
-  if tab=='post' then self:category('rays') end
+  if tab=='environment' then
+   self:text('Сцены',18)
+   for _,name in ipairs({'Golden Hour','Winter Morning','Desert Noon','Urban Neon','Lavender Dusk','Midnight Silver'}) do
+    self:button(self.body,name,function()
+     self.app:applyScene(name); self:show('environment'); self:status(name..' · окружение применено')
+    end,true)
+   end
+  end
+  if tab=='post' then
+   self:button(self.body,'Миниатюра · небольшой диапазон резкости',function()
+    local post=Schema.clone(self.app.current.post)
+    post.DOF=true; post.AutoFocus=false; post.FocusDistance=85; post.InFocusRadius=10
+    post.NearIntensity=0.42; post.FarIntensity=0.66
+    self.app:merge('post',post); self:show('post')
+   end,true)
+   self:category('camera'); self:category('rays')
+  end
   if tab=='shadows' then
    self:button(self.body,'Включить свет и тени от Neon, частиц и лучей',function()
     self.app:enableEmissiveShadows(); self:show('shadows')
@@ -394,7 +418,7 @@ function UI:createDecor()
  self.vignette=make('Frame',{Name='Vignette',Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=false},self.decor)
  self.flare=make('Frame',{Name='SunFlare',Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=false},self.decor)
  self.flareSpots={}
- self.grain={}; self.drops={}
+ self.grain={}; self.drops={}; self.screenParticles={}
 end
 function UI:createGrain()
  for i=1,80 do
@@ -482,6 +506,42 @@ function UI:updateFlare(dt,post,active)
   f.BackgroundTransparency=1-self.flareAlpha*spot[3]
  end
 end
+local screenPalettes={
+ Petals={{255,173,199},{246,192,218},{232,125,169}},
+ Leaves={{231,162,86},{186,112,61},{201,134,75}},
+ Snow={{225,241,255},{245,251,255},{194,223,242}},
+}
+function UI:updateScreenParticles(post,active)
+ local palette=active and screenPalettes[post.ScreenParticles]
+ local count=palette and math.floor(post.ScreenParticleIntensity*28+0.5) or 0
+ if count==0 and not self.screenCount then return end
+ local pool=self.screenParticles
+ local changed=self.screenStyle~=post.ScreenParticles
+ for i=1,count do
+  local f=pool[i]
+  if not f then
+   f=make('Frame',{AnchorPoint=Vector2.new(0.5,0.5),BorderSizePixel=0,BackgroundTransparency=0.26,Active=false},self.decor)
+   make('UICorner',{CornerRadius=UDim.new(0.45,0)},f)
+   pool[i]=f
+  end
+  if changed or not f.Visible then
+   local c=palette[(i-1)%#palette+1]
+   f.BackgroundColor3=Color3.fromRGB(c[1],c[2],c[3])
+   local size=3+i%5
+   f.Size=UDim2.fromOffset(post.ScreenParticles=='Snow' and size or size*1.7,size)
+   f.Visible=true
+  end
+  local t=self.decorClock
+  local speed=(post.ScreenParticles=='Snow' and 0.075 or 0.12)*(0.8+(i%7)*0.1)
+  local x=(i*0.61803)%1+math.sin(i*2.3+t*0.78)*0.045
+  local y=(i*0.397+t*speed)%1.1-0.05
+  f.Position=UDim2.fromScale(x,y)
+  f.Rotation=post.ScreenParticles~='Snow' and (t*24+i*39)%360 or 0
+ end
+ for i=count+1,self.screenCount or 0 do pool[i].Visible=false end
+ self.screenCount=count>0 and count or nil
+ self.screenStyle=post.ScreenParticles
+end
 function UI:step(dt)
  if self.releaseCanvas then self.releaseCanvas=false; self.body.CanvasSize=UDim2.new() end
  if self.skyStatus and self.skyStatus.Parent then
@@ -498,6 +558,7 @@ function UI:step(dt)
  local post=dynamic and dynamic.post or c.post
  local postActive=active and self.app.scene.postManaged
  self:updateVignette(post,postActive); self:updateFlare(dt,post,postActive)
+ if self.screenCount or (postActive and post.ScreenParticles~='Off') then self:updateScreenParticles(post,postActive) end
  self.grainClock=(self.grainClock or 0)+dt
  if self.grainClock>=0.12 then
   self.grainClock=0

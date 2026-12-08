@@ -1,5 +1,6 @@
 local Schema=require(script.Parent.Schema)
-local P={title='VISUAL STUDIO CURRENT  /  1.1.8',storagePath='VXNQR_VisualStudio_v1.json',art={},skies={},profiles={
+local Looks=require(script.Parent.Looks)
+local P={title='VISUAL STUDIO CURRENT  /  1.1.9',storagePath='VXNQR_VisualStudio_v1.json',art={},skies={},profiles={
  ['Maximum Visual Quality']={ParticleBudget=3000,UpdateHz=12,WorldBatch=200},
  Ultra={ParticleBudget=1800,UpdateHz=10,WorldBatch=160},High={ParticleBudget=1200,UpdateHz=8,WorldBatch=120},
  Balanced={ParticleBudget=700,UpdateHz=6,WorldBatch=90},Performance={ParticleBudget=300,UpdateHz=4,WorldBatch=60}}}
@@ -215,6 +216,8 @@ for _,p in ipairs(P.art) do
   cfg.sky.Yaw=math.floor(cfg.lighting.ClockTime*15+0.5)%360
  end
 end
+P.art[#P.art+1]=Looks.hdr()
+Looks.appendGrades(P.grades)
 P.names={}
 for _,p in ipairs(P.art) do P.names[#P.names+1]=p.name end
 for _,field in ipairs(Schema.groups.dynamics.fields) do if field.key=='From' or field.key=='To' then field.options=P.names end end

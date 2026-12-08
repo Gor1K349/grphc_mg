@@ -4,7 +4,7 @@ local function check(v,message) checks=checks+1; assert(v,message or ('check '..
 check(Schema.validate(Schema.defaults()),'default schema')
 for _,p in ipairs(Presets.art) do check(Schema.validate(p.config),p.name) end
 for _,p in ipairs(Presets.skies) do check(Schema.validate({sky=p.sky}),p.name) end
-check(#Presets.art==28 and #Presets.skies==9)
+check(#Presets.art==29 and #Presets.skies==9)
 check(not Schema.validate({unknown={}})); check(not Schema.validate({lighting={Brightness=0/0}}))
 check(not Schema.validate({fog={Cells=4.5}})); check(not Schema.validate({sky={SkyboxFt='https://example.com/code'}}))
 check(not Schema.validate({fog={FogStart=500,FogEnd=100}})); check(not Schema.validate({post={Bloom='yes'}}))
@@ -36,7 +36,7 @@ for _,f in ipairs({'Bk','Dn','Ft','Lf','Rt','Up'}) do complete.skies[1].assetIds
 check(cfg:importSkies(MOCK.services.HttpService:JSONEncode(complete)),'complete library imported')
 check(cfg.skies.Generated.SkyboxUp=='12345')
 check(not Schema.validate({grading={TintColor={0.1,10,20}}}),'fractional RGB rejected')
-print('PASS schema, 28 art + nine sky recipes, ownership, interpolation, import validation, persistence ('..checks..' checks)')
+print('PASS schema, 29 art + nine sky recipes, ownership, interpolation, import validation, persistence ('..checks..' checks)')
 -- Execute the actual bundled entry point with deterministic engine doubles.
 local originalClock=MOCK.lighting.ClockTime
 local lamp=Instance.new('PointLight'); lamp.Brightness=2; lamp.Parent=MOCK.body
@@ -391,3 +391,65 @@ check(saves==2,'moving the window still autosaves its new position')
 autosave:quit()
 writefile=nil
 print('PASS pooled rain movement, property updates and autosave; '..checks..' total assertions')
+
+local cameraApp=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+local workspace=MOCK.services.Workspace
+local camera=workspace.CurrentCamera
+check(camera.FieldOfView==70 and #cameraApp.ui.screenParticles==0,'optical effects default to off')
+cameraApp:edit('settings','Smooth',false)
+cameraApp:art('HDR Contrast')
+check(cameraApp.current.shadows.GradeShadows and cameraApp.current.shadows.Depth>0.5
+ and cameraApp.current.shadows.Saturation>1 and cameraApp.current.shadows.ShadowSoftness<0.1,'HDR Contrast applies separated lighting and shadows')
+local oldOutdoor=MOCK.lighting.OutdoorAmbient
+cameraApp:edit('shadows','Saturation',0)
+check(math.abs(MOCK.lighting.Ambient.R-MOCK.lighting.Ambient.B)<0.0001 and MOCK.lighting.OutdoorAmbient==oldOutdoor,
+ 'shadow saturation changes ambient chroma without replacing outdoor fill')
+local shadowColor=MOCK.lighting.Ambient
+cameraApp:edit('shadows','OutdoorLift',0.32)
+check(MOCK.lighting.Ambient==shadowColor and MOCK.lighting.OutdoorAmbient.R>oldOutdoor.R,'outdoor fill is independent of shadow color')
+cameraApp:edit('camera','FieldOfView',83)
+check(camera.FieldOfView==70,'disabled FOV override preserves native camera')
+cameraApp:edit('camera','Enabled',true)
+check(camera.FieldOfView==83,'FOV applies to the current camera')
+local nextCamera=Instance.new('Camera'); nextCamera.FieldOfView=65; nextCamera.Parent=workspace
+workspace.CurrentCamera=nextCamera
+check(camera.FieldOfView==70 and nextCamera.FieldOfView==83,'FOV follows replacement camera and restores previous camera')
+local originalRaycast=workspace.Raycast
+local focusRays=0
+workspace.Raycast=function(world,origin,dir,params)
+ if dir.Y==0 and dir.Magnitude==500 then
+  focusRays=focusRays+1
+  check(params.FilterDescendantsInstances[1]==cameraApp.scene.folder,'autofocus ignores its own effects')
+  return {Position=origin+dir.Unit*24}
+ end
+ return originalRaycast(world,origin,dir,params)
+end
+cameraApp:edit('post','FocusDistance',112)
+cameraApp:edit('post','DOF',true)
+cameraApp:edit('post','AutoFocus',true)
+for _=1,120 do MOCK.services.RunService.Heartbeat:Fire(1/60) end
+check(focusRays>0 and focusRays<=17 and math.abs(cameraApp.scene.nodes.dof.FocusDistance-24)<0.05,'autofocus approaches geometric depth on bounded raycast schedule')
+workspace.Raycast=originalRaycast
+cameraApp:edit('post','AutoFocus',false)
+check(cameraApp.scene.nodes.dof.FocusDistance==112,'turning autofocus off restores the manual focus distance')
+cameraApp:edit('post','ScreenParticles','Petals')
+MOCK.services.RunService.Heartbeat:Fire(1/60)
+check(cameraApp.ui.screenCount==14 and cameraApp.ui.screenParticles[1].Visible,'screen particles spawn only when enabled')
+cameraApp:edit('post','ScreenParticles','Off')
+MOCK.services.RunService.Heartbeat:Fire(1/60)
+check(not cameraApp.ui.screenCount and not cameraApp.ui.screenParticles[1].Visible,'screen particles hide on disable')
+cameraApp:edit('weather','Enabled',true)
+cameraApp:applyScene('Winter Morning')
+check(cameraApp.current.lighting.ClockTime==8.2 and cameraApp.current.weather.Enabled and cameraApp.current.weather.Mode=='Rain'
+ and nextCamera.FieldOfView==83,'environment scene preserves weather and optics')
+cameraApp:disable()
+check(nextCamera.FieldOfView==65,'Original restores field of view')
+cameraApp:quit()
+
+local hdrCurrent=assert(loadfile(ROOT..'/current/VisualEnhancementStudio.luau'))()
+hdrCurrent:art('HDR Contrast')
+check(hdrCurrent.current.shadows.Saturation==1.28 and hdrCurrent.current.post.BloomIntensity==0.58,'Current includes the same HDR look')
+hdrCurrent:quit()
+check(#Presets.grades==15,'15 grading filters')
+for _,grade in ipairs(Presets.grades) do check(Schema.validate({grading=grade.config}),grade.name) end
+print('PASS HDR controls, camera, focus, screen particles, scenes and both presets; '..checks..' total assertions')

@@ -86,9 +86,21 @@ function Scene:suppress(o)
   (class=='DepthOfFieldEffect' and c.post.DOF) or (class=='BlurEffect' and (c.post.Blur or c.post.MotionBlur))
  if replace and wanted then self:write('suppress',o,'Enabled',false) end
 end
+function Scene:applyFieldOfView()
+ local camera=self.s.Workspace.CurrentCamera
+ if self.fovCamera~=camera or not self.cameraManaged then
+  self:release('camera')
+  self.fovCamera=nil
+ end
+ if self.cameraManaged and camera then
+  self.fovCamera=camera
+  self:write('camera',camera,'FieldOfView',self.config.camera.FieldOfView)
+ end
+end
 function Scene:camera()
  if self.cameraConnection then self.cameraConnection:Disconnect(); self.cameraConnection=nil end
  local camera=self.s.Workspace.CurrentCamera
+ if camera~=self.fovCamera then self:applyFieldOfView() end
  if camera then
   for _,o in ipairs(camera:GetChildren()) do self:suppress(o) end
   self.cameraConnection=camera.ChildAdded:Connect(function(o) if self.active then self:suppress(o) end end)
@@ -157,7 +169,15 @@ function Scene:composeAmbient(c,sec)
   local lum=ambient.R*0.2126+ambient.G*0.7152+ambient.B*0.0722
   local outer=outdoor.R*0.2126+outdoor.G*0.7152+outdoor.B*0.0722
   local ratio=1-sh.Contrast*(0.25+0.5*math.max(0,outer-lum))
-  ambient=Color3.new(ambient.R*ratio,ambient.G*ratio,ambient.B*ratio)
+  if sh.Saturation==1 then
+   ambient=Color3.new(ambient.R*ratio,ambient.G*ratio,ambient.B*ratio)
+  else
+   local function channel(value)
+    return math.clamp((lum+(value-lum)*sh.Saturation)*ratio,0,1)
+   end
+   ambient=Color3.new(channel(ambient.R),channel(ambient.G),channel(ambient.B))
+  end
+  if sh.OutdoorLift>0 then outdoor=outdoor:Lerp(Color3.new(1,1,1),sh.OutdoorLift) end
   diffuse=diffuse*(1-sh.Depth)
  end
  self:write('ambientComposite',L,'Ambient',ambient,sec)
@@ -249,6 +269,7 @@ function Scene:apply(c,category)
  local sec=c.settings.Smooth and c.settings.Transition or 0
  local function wants(id) return not category or category==id end
  if wants('lighting') then self.lightingManaged=c.lighting.Enabled end
+ if wants('camera') then self.cameraManaged=c.camera.Enabled; self:applyFieldOfView() end
  if wants('shadows') then self.shadowManaged=true end
  if wants('reflection') then self.reflectionManaged=true end
  if wants('environment') then self.environmentManaged=true end
@@ -298,13 +319,25 @@ function Scene:apply(c,category)
  if wants('grading') or wants('post') then
   self.postManaged=true
   local v=c.grading; local p=c.post
+  local hadFocus=self.focusConfig~=nil
+  self.focusConfig=p.DOF and p.AutoFocus and p or nil
+  if not self.focusConfig then self.focusTarget=nil; self.focusCamera=nil; self.focusAcc=0 end
   local defs={
    {'grade','ColorCorrectionEffect',v.Enabled,{Brightness=v.Brightness*v.Intensity,Contrast=v.Contrast*v.Intensity,Saturation=v.Saturation*v.Intensity,TintColor=Color3.new(1,1,1):Lerp(multiply(rgb(v.TintColor),kelvin(v.Temperature)),v.Intensity)}},
    {'bloom','BloomEffect',p.Bloom,{Intensity=p.BloomIntensity,Size=p.BloomSize,Threshold=p.BloomThreshold}},
    {'rays','SunRaysEffect',p.SunRays,{Intensity=p.SunIntensity,Spread=p.SunSpread}},
-   {'dof','DepthOfFieldEffect',p.DOF,{FocusDistance=p.FocusDistance,InFocusRadius=p.InFocusRadius,NearIntensity=p.NearIntensity,FarIntensity=p.FarIntensity}},
+   {'dof','DepthOfFieldEffect',p.DOF,{InFocusRadius=p.InFocusRadius,NearIntensity=p.NearIntensity,FarIntensity=p.FarIntensity}},
   }
   for _,d in ipairs(defs) do local o=self:ownedEffect(d[1],d[2]); if o then self:write('post',o,'Enabled',d[3]); for key,x in pairs(d[4]) do self:write('post',o,key,x,sec) end end end
+  local dof=self.nodes.dof
+  if dof then
+   if self.focusConfig then
+    if not hadFocus then
+     local distance=dof.FocusDistance
+     self.state:release(dof,'FocusDistance'); dof.FocusDistance=distance
+    end
+   else self:write('post',dof,'FocusDistance',p.FocusDistance,sec) end
+  end
   local blur=self:ownedEffect('blur','BlurEffect')
   self.blurConfig=p
   if blur and not p.MotionBlur then
@@ -359,9 +392,41 @@ function Scene:stepMotion(dt)
  local size=math.max(base,self.motionBlur)
  blur.Enabled=size>0.08; blur.Size=size
 end
+function Scene:stepFocus(dt)
+ local config=self.focusConfig
+ local camera=self.s.Workspace.CurrentCamera
+ local dof=self.nodes.dof
+ if not camera or not dof or not dof.Parent then return end
+ if self.focusCamera~=camera then
+  self.focusCamera=camera; self.focusTarget=nil; self.focusAcc=0
+ end
+ self.focusAcc=self.focusAcc+dt
+ if not self.focusTarget or self.focusAcc>=0.125 then
+  self.focusAcc=0
+  if not self.focusParams then
+   local params=RaycastParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude
+   self.focusParams=params
+  end
+  local character=self.s.Players.LocalPlayer.Character
+  if not self.focusFilterSet or self.focusCharacter~=character then
+   self.focusParams.FilterDescendantsInstances=character and {self.folder,character} or {self.folder}
+   self.focusFilterSet=true; self.focusCharacter=character
+  end
+  local frame=camera.CFrame
+  local hit=self.s.Workspace:Raycast(frame.Position,frame.LookVector*500,self.focusParams)
+  self.focusTarget=hit and math.clamp((hit.Position-frame.Position).Magnitude,1,500) or config.FocusDistance
+ end
+ local current=dof.FocusDistance
+ local difference=self.focusTarget-current
+ if difference~=0 then
+  if math.abs(difference)<0.02 then dof.FocusDistance=self.focusTarget
+  else dof.FocusDistance=current+difference*(1-math.exp(-dt*config.FocusSpeed)) end
+ end
+end
 function Scene:step(dt)
  self.state:step(dt)
  if not self.active then return end
+ if self.focusConfig then self:stepFocus(dt) end
  local sky=self.skySelection
  if sky and sky.state=='loading' then
   sky.elapsed=sky.elapsed+dt
@@ -391,6 +456,8 @@ function Scene:step(dt)
  end
 end
 function Scene:stop()
+ self.cameraManaged=false; self.fovCamera=nil
+ self.focusConfig=nil; self.focusCamera=nil; self.focusTarget=nil; self.focusParams=nil; self.focusCharacter=nil; self.focusFilterSet=false
  self.active=false; self.blurConfig=nil; self.motionCamera=nil; self.motionFrame=nil; self.motionBlur=0; self.queue={}; self.head=1; self.refreshRequested=false
  if self.cameraConnection then self.cameraConnection:Disconnect(); self.cameraConnection=nil end
  self.state:restore(); self.groups={}

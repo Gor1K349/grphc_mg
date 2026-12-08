@@ -87,7 +87,9 @@ end
 Instance={new=function(class)
  nextId=nextId+1
  local defaults={Name=class,ClassName=class,Enabled=true,Visible=true,Size=guiClasses[class] and UDim2.fromOffset(100,30) or Vector3.new(4,1,4),Position=guiClasses[class] and UDim2.new() or Vector3.new(),Transparency=0,Rate=0,LightEmission=0,BackgroundTransparency=0,Text='',Material=Enum.Material.Plastic,Color=Color3.new(1,1,1),Brightness=1,Range=8,Angle=90,Shadows=false,CastShadow=false,Reflectance=0,TintColor=Color3.new(1,1,1),Density=0,Cover=0,Offset=0,Haze=0,Glare=0,Decay=Color3.new(),SkyboxOrientation=Vector3.new(),SunAngularSize=11,MoonAngularSize=11,StarCount=3000,CelestialBodiesShown=true}
+ if class=='DepthOfFieldEffect' then defaults.FocusDistance=0.05 end
  if class=='Camera' then
+  defaults.FieldOfView=70
   defaults.ViewportSize=Vector2.new(1280,800)
   defaults.WorldToViewportPoint=function() return Vector3.new(640,400,1000),true end
  end

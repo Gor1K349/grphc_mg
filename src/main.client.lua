@@ -77,7 +77,7 @@ function app:activate(category)
  self.blocked={}; self.faults={}
  self.dirty=true
 end
-local shadowFillFields={Depth=true,Darkness=true,Contrast=true,Tint=true,TintStrength=true}
+local shadowFillFields={Depth=true,Darkness=true,Contrast=true,Tint=true,TintStrength=true,Saturation=true,OutdoorLift=true}
 function app:edit(group,key,value)
  local wasDynamic=self.current.dynamics.Enabled
  local nextConfig=Schema.clone(self.current); nextConfig[group][key]=value
@@ -133,6 +133,18 @@ function app:art(name)
  c.sky=Presets.skyFor(preset,selected)
  c.settings=Schema.clone(self.current.settings); c.performance=Schema.clone(self.current.performance)
  self:replace(c,preset.name,preset.description)
+end
+local sceneGroups={'lighting','shadows','atmosphere','sky','clouds','grading'}
+function app:applyScene(name)
+ local preset=Presets.find(name)
+ if not preset then return end
+ self:snapshot()
+ local c=Schema.clone(self.current)
+ for _,id in ipairs(sceneGroups) do c[id]=Schema.clone(preset.config[id]) end
+ local selected=self.current.sky.KeepOnPreset and self.current.sky or self.config.skies[name]
+ c.sky=Presets.skyFor(preset,selected)
+ self.current=c; self.name='Custom'; self.description=''
+ for _,id in ipairs(sceneGroups) do self:activate(id) end
 end
 function app:diagnostics() return Diagnostics.report(self) end
 function app:reset(category) self:merge(category,Schema.defaults()[category]) end
