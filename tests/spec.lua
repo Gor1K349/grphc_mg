@@ -4,7 +4,7 @@ local function check(v,message) checks=checks+1; assert(v,message or ('check '..
 check(Schema.validate(Schema.defaults()),'default schema')
 for _,p in ipairs(Presets.art) do check(Schema.validate(p.config),p.name) end
 for _,p in ipairs(Presets.skies) do check(Schema.validate({sky=p.sky}),p.name) end
-check(#Presets.art==30 and #Presets.skies==9)
+check(#Presets.art==28 and #Presets.skies==9)
 check(not Schema.validate({unknown={}})); check(not Schema.validate({lighting={Brightness=0/0}}))
 check(not Schema.validate({fog={Cells=4.5}})); check(not Schema.validate({sky={SkyboxFt='https://example.com/code'}}))
 check(not Schema.validate({fog={FogStart=500,FogEnd=100}})); check(not Schema.validate({post={Bloom='yes'}}))
@@ -31,7 +31,7 @@ for _,f in ipairs({'Bk','Dn','Ft','Lf','Rt','Up'}) do complete.skies[1].assetIds
 check(cfg:importSkies(MOCK.services.HttpService:JSONEncode(complete)),'complete library imported')
 check(cfg.skies.Generated.SkyboxUp=='12345')
 check(not Schema.validate({grading={TintColor={0.1,10,20}}}),'fractional RGB rejected')
-print('PASS schema, 30 art + nine sky recipes, ownership, interpolation, import validation, persistence ('..checks..' checks)')
+print('PASS schema, 28 art + nine sky recipes, ownership, interpolation, import validation, persistence ('..checks..' checks)')
 -- Execute the actual bundled entry point with deterministic engine doubles.
 local originalClock=MOCK.lighting.ClockTime
 local lamp=Instance.new('PointLight'); lamp.Brightness=2; lamp.Parent=MOCK.body
@@ -116,37 +116,31 @@ check(app3.scene.nodes.sky.SkyboxFt=='rbxasset://textures/sky/sky512_ft.tex','em
 app3:edit('sky','UseOriginalTextures',true); check(app3.scene.nodes.sky.SkyboxFt=='rbxassetid://123','original texture option')
 app3:edit('sky','UseOriginalTextures',false)
 app3:edit('sky','KeepOnPreset',false); app3:art('Midnight Silver'); check(app3.current.sky.StarCount==4500,'art preset applies its sky')
-local blue=Presets.find('Melancholic Blue').config
-check(blue.sky.CelestialBodiesShown and blue.sky.Sun and blue.fog.Enabled and blue.clouds.Cover<0.25,'Melancholic Blue enables unobstructed sun and cool fog')
-local softBlue=Presets.find('Soft Blue Hour').config
-check(softBlue.clouds.Color[1]>softBlue.clouds.Color[3] and softBlue.grading.Contrast<0 and not softBlue.sky.Sun,'Soft Blue Hour uses pastel clouds and soft contrast')
-local dawn=Presets.find('Nostalgic Dawn').config
-check(dawn.lighting.ClockTime<7 and dawn.fog.Enabled and dawn.fog.Layers>=3,'Nostalgic Dawn uses layered sunrise fog')
-local coldTwilight=Presets.find('Melancholic Twilight').config
-check(coldTwilight.fog.Distribution=='Mixed' and coldTwilight.water.Enabled and not coldTwilight.sky.Sun,'Melancholic Twilight uses cold mist and reflections')
-local warmTwilight=Presets.find('Nostalgic Twilight').config
-check(warmTwilight.post.SunRays and warmTwilight.rays.Sun and warmTwilight.fog.Enabled,'Nostalgic Twilight combines warm rays and cool fog')
-local nightFront=app3.scene.nodes.sky.SkyboxFt
+local nightYaw=app3.scene.nodes.sky.SkyboxOrientation.Y
 app3:art('Cinematic Realism')
-check(app3.scene.nodes.sky.SkyboxFt~=nightFront,'art preset changes actual cubemap faces')
-app3:selectSky(Presets.skies[4].sky)
+check(app3.current.sky.StarCount==300 and app3.current.sky.Yaw~=nightYaw,'classic art applies its celestial settings and rotation')
+for _,preset in ipairs(Presets.art) do
+ for _,face in ipairs({'Bk','Dn','Ft','Lf','Rt','Up'}) do
+  check(preset.config.sky['Skybox'..face]=='rbxasset://textures/sky/sky512_'..string.lower(face)..'.tex',preset.name..': classic sky face '..face)
+ end
+end
+local blue=Presets.find('Melancholic Blue').config
+check(blue.lighting.ClockTime==16.9 and blue.sky.CelestialBodiesShown and blue.sky.Sun,'classic Melancholic Blue uses its original light and sun')
+check(blue.clouds.Cover==0.15 and blue.clouds.Density==0.40 and blue.clouds.Color[3]==245,'classic preset keeps its current clouds')
+local customSky=Schema.clone(Presets.skies[4].sky)
+customSky.SkyboxFt='rbxassetid://500'
+app3:selectSky(customSky)
 local pinned=app3.scene.nodes.sky.SkyboxFt
 app3:art('Cinematic Realism')
 check(app3.current.sky.KeepOnPreset and app3.scene.nodes.sky.SkyboxFt==pinned,'manual sky selection survives art presets')
-local overcast=Presets.skies[6].sky
-app3:selectSky(overcast)
-app3:art('Melancholic Blue')
-check(app3.scene.nodes.sky.CelestialBodiesShown and app3.scene.nodes.sky.SunAngularSize>0
- and app3.scene.nodes.sky.SkyboxFt==overcast.SkyboxFt and app3.current.sky.KeepOnPreset,'Melancholic Blue restores the visible sun without discarding the pinned cubemap')
-app3:selectSky(Presets.skies[4].sky)
-app3:art('Cinematic Realism')
-local mistMap=Presets.skies[3].sky
+local mistMap=Schema.clone(Presets.skies[3].sky)
+mistMap.SkyboxFt='rbxassetid://501'
 MOCK.fetch[mistMap.SkyboxFt]=Enum.AssetFetchStatus.Failure
 app3:selectSky(mistMap)
 check(app3.scene.skySelection.state=='fallback' and app3.scene.nodes.sky.SkyboxFt=='rbxasset://textures/sky/sky512_ft.tex'
  and app3.scene.nodes.sky.SkyboxUp=='rbxasset://textures/sky/sky512_up.tex','one failed cubemap face triggers an entire coherent fallback')
 MOCK.fetch[mistMap.SkyboxFt]=nil
-app3:selectSky(Presets.skies[4].sky)
+app3:selectSky(customSky)
 check(app3.scene.skySelection.state=='ready' and app3.scene.nodes.sky.SkyboxFt==pinned,'another cubemap replaces the fallback')
 local spawn=task.spawn
 local jobs={}
@@ -245,16 +239,11 @@ timeConfig.dynamics.Enabled=true; timeConfig.dynamics.From='Morning Serenity'; t
 local frame=timeline:step(30); check(frame and frame.atmosphere.Density>0.25 and frame.atmosphere.Density<0.43,'interpolated atmosphere')
 local intensity=0; for _,id in ipairs({'weather','weather2','weather3'}) do if frame[id].Enabled then intensity=intensity+frame[id].Intensity end end
 check(intensity>0 and intensity<0.8,'weather fades instead of toggling at midpoint')
-check(frame.sky.SkyboxFt==Presets.find('Thunderfront').config.sky.SkyboxFt,'dynamic preset switches the cubemap at midpoint')
-timeConfig.sky=Schema.clone(Presets.skies[4].sky); timeConfig.sky.KeepOnPreset=true
+check(frame.sky.Yaw==Presets.find('Thunderfront').config.sky.Yaw,'dynamic preset applies the classic sky orientation at midpoint')
+timeConfig.sky=Schema.clone(customSky); timeConfig.sky.KeepOnPreset=true
 timeline:configure(timeConfig,'sky')
 frame=timeline:step(0.5)
 check(frame.sky.SkyboxFt==timeConfig.sky.SkyboxFt,'dynamic preset respects pinned cubemap')
-timeConfig.sky=Schema.clone(overcast); timeConfig.sky.KeepOnPreset=true
-timeConfig.dynamics.To='Melancholic Blue'
-timeline:configure(timeConfig,'dynamics')
-frame=timeline:step(60)
-check(frame.sky.CelestialBodiesShown and frame.sky.Sun and frame.sky.SkyboxFt==timeConfig.sky.SkyboxFt,'Melancholic Blue transition honors sky pin while restoring sun')
 app3:edit('timeline','Enabled',true); app3:edit('timeline','StartTime',7); MOCK.services.RunService.Heartbeat:Fire(1); check(MOCK.lighting.ClockTime>7,'cycle integrated with bundle')
 app3:edit('dynamics','Enabled',true); local historySize=#app3.history
 for _=1,30 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
@@ -369,3 +358,14 @@ app6:disable(); render.Heartbeat:Fire(0.1)
 check(blur.Destroyed and not app6.ui.vignette.Visible and not app6.ui.flare.Visible,'Original clears motion blur and screen effects')
 app6:quit()
 print('PASS weather geometry, sky loading and screen effects; '..checks..' total assertions')
+
+local current=assert(loadfile(ROOT..'/current/VisualEnhancementStudio.luau'))()
+check(current.config.path=='VXNQR_VisualStudio_v1.json','Current keeps its existing saves')
+current:art('Melancholic Blue')
+check(current.current.lighting.ClockTime==15.78 and current.current.fog.Enabled,'Current applies the modified Melancholic Blue')
+local classic=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+check(current.dead and classic.config.path=='VXNQR_VisualStudio_Classic_v1.json','loading Classic replaces Current and uses separate saves')
+classic:art('Melancholic Blue')
+check(classic.current.lighting.ClockTime==16.9 and not classic.current.fog.Enabled,'Classic applies the original Melancholic Blue')
+classic:quit()
+print('PASS standalone editions and isolated saves; '..checks..' total assertions')

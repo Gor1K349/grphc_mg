@@ -1,7 +1,7 @@
 local Schema=require(script.Parent.Schema)
 local Config={}; Config.__index=Config
 function Config.new(http)
- return setmetatable({http=http,presets={},skies={},last=nil,ui={},error=nil,path='VXNQR_VisualStudio_v1.json'},Config)
+ return setmetatable({http=http,presets={},skies={},last=nil,ui={},error=nil,path='VXNQR_VisualStudio_Classic_v1.json'},Config)
 end
 local function nameOK(name) return type(name)=='string' and #name>0 and #name<=100 end
 function Config:decode(text)
