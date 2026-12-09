@@ -41,7 +41,7 @@ print('PASS schema, 29 art + nine sky recipes, ownership, interpolation, import 
 local originalClock=MOCK.lighting.ClockTime
 local lamp=Instance.new('PointLight'); lamp.Brightness=2; lamp.Parent=MOCK.body
 local existing=Instance.new('BloomEffect'); existing.Parent=MOCK.lighting
-local app=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+local app=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
 check(app.ui.gui.Parent==MOCK.pg and app.enabled,'startup')
 for _,tab in ipairs({'home','presets','lights','custom','sky','settings','performance','lighting','shadows','atmosphere','fog','clouds','grading','post','reflection','water','weather','environment'}) do app.ui:show(tab) end
 local picked; app.ui:dropdown(app.ui.compare,{'One','Two'},'One',function(x) picked=x end); check(app.ui.popup~=nil,'dropdown created')
@@ -87,13 +87,13 @@ app:disable(); check(MOCK.lighting.Brightness==7,'newer game brightness preserve
 check(next(app.scene.created)==nil and #app.spatial.fog==0,'owned effects removed')
 local originalState=app.enabled; app:edit('settings','Smooth',false); check(app.enabled==originalState,'settings do not enable effects')
 app:toggle(); for _=1,10 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
-local app2=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))(); check(app.dead,'rerun shuts down previous'); check(not app2.dead)
+local app2=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))(); check(app.dead,'rerun shuts down previous'); check(not app2.dead)
 app2:quit(); check(MOCK.pg:FindFirstChild('VXNQR_VisualStudio')==nil,'shutdown GUI removed')
 check(next(app2.scene.state.records)==nil and next(app2.scene.index)==nil,'shutdown references cleared')
 local children=MOCK.services.Workspace:GetChildren(); for _,x in ipairs(children) do check(x.Name~='VXNQR_VisualStudio_Decor','decor folder removed') end
 print('PASS bundled lifecycle and UI construction across 18 sections; '..checks..' total assertions')
 -- v1.1 regression and new-module checks: actual bundled entry point, engine doubles.
-local app3=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+local app3=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
 app3:disable()
 MOCK.lighting.ClockTime=13.75; MOCK.lighting.Brightness=3.3
 local beforeAmbient=MOCK.lighting.Ambient
@@ -264,7 +264,7 @@ app3:quit(); check(originalSky.Parent==MOCK.lighting and concrete.Color==origina
 check(next(app3.emission.index)==nil and #app3.emission.connections==0,'emission index and handlers cleaned')
 print('PASS v1.1 regression, emissions, wet/dry, rays, 14 weather types, 3 layers, timeline and dynamic presets; '..checks..' total assertions')
 
-local app4=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+local app4=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
 app4:edit('timeline','Enabled',true); app4:edit('dynamics','Enabled',true)
 MOCK.services.RunService.Heartbeat:Fire(1); app4:disable()
 app4.current.lighting.LockTime=true
@@ -280,7 +280,7 @@ check(strongLamp.Brightness==130 and strongLamp.Range==120,'strong native source
 clockSpy:Disconnect(); app4:quit(); check(strongLamp.Brightness==100,'strong source restores original intensity')
 print('PASS Original isolation with previously enabled cycles; '..checks..' total assertions')
 
-local app5=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+local app5=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
 local ui=app5.ui
 local function control(parent,caption)
  for _,item in ipairs(parent:GetDescendants()) do
@@ -317,8 +317,15 @@ check(not testLamp.Shadows and testLamp.Enabled and MOCK.lighting.GlobalShadows=
 control(ui.gui,'Лампа · ВКЛ').Activated:Fire()
 check(not testLamp.Enabled,'lamp brightness control comparison')
 local field=ui.gui:FindFirstChild('ShadowProbeControls'):FindFirstChildOfClass('TextBox')
-check(field.Text:find('ShadowProbe 2',1,true) and field.Text:find('priority=',1,true),'report identifies fixture and lighting priority')
+check(field.Text:find('ShadowProbe 3',1,true) and field.Text:find('priority=',1,true),'report identifies fixture and lighting priority')
 check(field.Text:find('light:on/shadow:on > light:on/shadow:off > light:off/shadow:off',1,true),'report records A/B history')
+control(ui.gui,'Тип · PointLight').Activated:Fire()
+local spot=probe:FindFirstChild('Лампа'):FindFirstChildOfClass('SpotLight')
+check(spot and not spot.Enabled and not spot.Shadows,'switching light types preserves A/B state')
+control(ui.gui,'Тип · SpotLight').Activated:Fire()
+check(probe:FindFirstChild('Лампа'):FindFirstChildOfClass('SurfaceLight'),'surface light is directly testable')
+control(ui.gui,'Заслонка · A').Activated:Fire()
+check(field.Text:find('position=B',1,true),'probe reports blocker movement')
 control(ui.gui,'Закрыть тест').Activated:Fire()
 check(not probe.Parent and ui.window.Visible and not ui.closeProbe,'closing cleans fixture and restores UI')
 app5:edit('fog','Enabled',true)
@@ -332,7 +339,7 @@ check(#app5.spatial.fog>0 and not app5.scene.fogManaged,'return to saved ground 
 app5:quit()
 print('PASS scroll, search and shadow probe; '..checks..' total assertions')
 
-local app6=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+local app6=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
 app6:edit('post','MotionBlurStrength',1); app6:edit('post','MotionBlur',true)
 local camera=MOCK.services.Workspace.CurrentCamera
 local blur=app6.scene.nodes.blur
@@ -365,12 +372,12 @@ check(blur.Destroyed and not app6.ui.vignette.Visible and not app6.ui.flare.Visi
 app6:quit()
 print('PASS weather geometry, sky loading and screen effects; '..checks..' total assertions')
 
-local current=assert(loadfile(ROOT..'/current/VisualEnhancementStudio.luau'))()
-check(current.config.path=='VXNQR_VisualStudio_v1.json','Current keeps its existing saves')
+local current=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Current.luau'))()
+check(current.config.path=='VXNQR_VisualStudio_v1_JJS_Cinematic_Test.json','Current uses an isolated test save')
 current:art('Melancholic Blue')
 check(current.current.lighting.ClockTime==15.78 and current.current.fog.Enabled,'Current applies the modified Melancholic Blue')
-local classic=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
-check(current.dead and classic.config.path=='VXNQR_VisualStudio_Classic_v1.json','loading Classic replaces Current and uses separate saves')
+local classic=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
+check(current.dead and classic.config.path=='VXNQR_VisualStudio_Classic_v1_JJS_Cinematic_Test.json','loading Classic replaces Current and uses separate saves')
 classic:art('Melancholic Blue')
 check(classic.current.lighting.ClockTime==16.9 and not classic.current.fog.Enabled,'Classic applies the original Melancholic Blue')
 classic:quit()
@@ -378,10 +385,10 @@ print('PASS standalone editions and isolated saves; '..checks..' total assertion
 
 local saves=0
 writefile=function(path)
- check(path=='VXNQR_VisualStudio_Classic_v1.json','Classic autosave path')
+ check(path=='VXNQR_VisualStudio_Classic_v1_JJS_Cinematic_Test.json','Classic autosave path')
  saves=saves+1
 end
-local autosave=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+local autosave=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
 MOCK.services.RunService.Heartbeat:Fire(10)
 MOCK.services.RunService.Heartbeat:Fire(10)
 check(saves==1,'idle autosave avoids repeating identical data')
@@ -392,7 +399,7 @@ autosave:quit()
 writefile=nil
 print('PASS pooled rain movement, property updates and autosave; '..checks..' total assertions')
 
-local cameraApp=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+local cameraApp=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
 local workspace=MOCK.services.Workspace
 local camera=workspace.CurrentCamera
 check(camera.FieldOfView==70 and #cameraApp.ui.screenParticles==0,'optical effects default to off')
@@ -446,7 +453,7 @@ cameraApp:disable()
 check(nextCamera.FieldOfView==65,'Original restores field of view')
 cameraApp:quit()
 
-local hdrCurrent=assert(loadfile(ROOT..'/current/VisualEnhancementStudio.luau'))()
+local hdrCurrent=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Current.luau'))()
 hdrCurrent:art('HDR Contrast')
 check(hdrCurrent.current.shadows.Saturation==1.28 and hdrCurrent.current.post.BloomIntensity==0.58,'Current includes the same HDR look')
 hdrCurrent:quit()
@@ -457,7 +464,7 @@ print('PASS HDR controls, camera, focus, screen particles, scenes and both prese
 local lighting=MOCK.services.Lighting
 local previousStyle=lighting.LightingStyle
 lighting.LightingStyle=Enum.LightingStyle.Soft
-local revised=assert(loadfile(ROOT..'/dist/VisualEnhancementStudio.luau'))()
+local revised=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
 revised:art('HDR Contrast')
 for _=1,20 do MOCK.services.RunService.Heartbeat:Fire(0.1) end
 local effect=revised.scene.nodes.shadowContrast
@@ -502,7 +509,7 @@ check(reached and wideRain.count<=144,'wide rain reaches beyond old cap without 
 revised:quit()
 print('PASS live shadows, Soft A/B and expanded weather coverage; '..checks..' total assertions')
 
-local rayApp=assert(loadfile(ROOT..'/current/VisualEnhancementStudio.luau'))()
+local rayApp=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Current.luau'))()
 rayApp:edit('post','SunIntensity',0.44,true)
 rayApp:edit('post','SunSpread',0.30,true)
 local halo=rayApp.scene.nodes.rays
@@ -537,3 +544,70 @@ check(rayApp.rays:summary('Moon'):find('перекрыты',1,true)~=nil,'moon r
 lighting.GetSunDirection=priorSun; lighting.GetMoonDirection=priorMoon; rayWorld.Raycast=priorRaycast
 rayApp:quit()
 print('PASS sun and moon ray settings, toggles and occlusion; '..checks..' total assertions')
+
+local Cinematic=testRequire('Cinematic')
+local services=MOCK.services
+local testFolder=Instance.new('Folder'); testFolder.Parent=services.Workspace
+local road=Instance.new('Part'); road.Material=Enum.Material.Concrete; road.Shape=Enum.PartType.Block
+road.Size=Vector3.new(400,1,400); road.Position=Vector3.new(0,-0.5,0); road.Parent=services.Workspace
+local mount=Instance.new('Part'); mount.Position=Vector3.new(10,9,-24); mount.Parent=services.Workspace
+local lamp=Instance.new('PointLight'); lamp.Color=Color3.fromRGB(255,187,120); lamp.Range=60; lamp.Brightness=2; lamp.Parent=mount
+local wet=Cinematic.new(services,{folder=testFolder,lightIndex={[lamp]=true}})
+local wetConfig=Schema.defaults(); wetConfig.cinematic.Enabled=true; wetConfig.cinematic.MaxGlints=1
+local actualRaycast=services.Workspace.Raycast
+local cameraBefore=services.Workspace.CurrentCamera
+local roadCamera=Instance.new('Camera'); roadCamera.Position=Vector3.new(0,7,0); roadCamera.Parent=services.Workspace
+services.Workspace.CurrentCamera=roadCamera
+local covered=false
+services.Workspace.Raycast=function(_,origin,direction,params)
+ if params==wet.blockers then return covered and {Instance=mount} or nil end
+ if direction.Y<0 and origin.Y>=0 and origin.Y+direction.Y<=0 then
+  return {Position=Vector3.new(origin.X,0,origin.Z),Normal=Vector3.new(0,1,0),Material=road.Material,Instance=road}
+ end
+end
+wet:configure(wetConfig); wet:step(0.2)
+check(wet.filmVisible>0 and wet.glintsVisible==1,'film resolves flat road and warm lamp highlight')
+local glint=wet.glints[1]
+check(glint.label.ImageColor3==lamp.Color and glint.surface.Enabled and glint.part.Size.Z>glint.part.Size.X,'glint uses actual lamp color and elongated footprint')
+local previousPoint=glint.part._props.CFrame.Position
+roadCamera.Position=Vector3.new(1,7,0); wet:step(0.2)
+check(wet.glints[1]==glint and glint.part._props.CFrame.Position.X>previousPoint.X,'camera move reuses and moves the projected glint')
+covered=true; wet:step(0.2)
+check(wet.glintsVisible==0 and not glint.surface.Enabled,'geometry blocks reflected lamp path')
+covered=false; wet:step(0.2)
+check(wet.glintsVisible==1 and wet.glints[1]==glint,'glint recovers with pooled instance')
+wetConfig.cinematic.Wetness=0; wet:configure(wetConfig); wet:step(0.2)
+check(wet.filmVisible==0 and wet.glintsVisible==0,'zero wetness removes both layers')
+wet:clear()
+check(#testFolder:GetChildren()==0 and glint.part.Destroyed,'wet city clears every owned decal and anchor')
+services.Workspace.Raycast=actualRaycast
+services.Workspace.CurrentCamera=cameraBefore
+roadCamera:Destroy(); testFolder:Destroy(); road:Destroy(); mount:Destroy()
+
+local wetApp=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
+wetApp:edit('weather','Enabled',true); wetApp:edit('weather','Mode','Rain')
+local savedBudget=wetApp.current.performance.ParticleBudget
+check(wetApp:applyWetCity() and wetApp.current.cinematic.Enabled and wetApp.current.fog.Enabled,'cinematic preset is reachable')
+check(wetApp.current.fog.Radius==230 and wetApp.current.weather.Enabled and wetApp.current.weather.Mode=='Rain' and wetApp.current.performance.ParticleBudget==savedBudget,'preset preserves existing rain controls and profile')
+check(wetApp:measureFrames() and not wetApp:measureFrames(),'only one measurement runs at a time')
+for _=1,40 do wetApp:recordFrame(0.25) end
+check(wetApp.lastFrameMeasurement:find('4.0 FPS',1,true) and wetApp.lastFrameMeasurement:find('250.0',1,true),'measurement reports mean FPS and p95')
+wetApp:quit()
+
+local Scene=testRequire('Scene')
+local localScene=Scene.new(services)
+local geometry={}
+for i=1,50 do geometry[i]=Instance.new('Part'); geometry[i].Parent=services.Workspace end
+local light=Instance.new('PointLight'); light.Parent=geometry[1]
+local sceneConfig=Schema.defaults(); sceneConfig.performance.WorldBatch=20
+localScene:apply(sceneConfig,nil,true); localScene:step(0.1)
+check(#localScene.queue==0,'default preset skips entire static geometry queue')
+sceneConfig=Schema.clone(sceneConfig); sceneConfig.shadows.Environment=true; localScene:apply(sceneConfig,'shadows',true)
+check(#localScene.queue>=#geometry,'caster edits still enqueue the map')
+sceneConfig=Schema.clone(sceneConfig); sceneConfig.PointLight.Enabled=true; sceneConfig.PointLight.Brightness=2
+localScene:apply(sceneConfig,'PointLight',true); localScene:step(0.1)
+check(light.Brightness==2 and #localScene.queue>0,'lamp controls run ahead of queued static geometry')
+localScene:destroy()
+check(light.Brightness==1,'scene cleanup restores game lamps')
+for _,part in ipairs(geometry) do part:Destroy() end
+print('PASS wet-road projection, fog preset, cleanup, frame timing and priority queue; '..checks..' total assertions')

@@ -23,6 +23,7 @@ function D.report(app)
  add('Солнечные лучи 3D',app.rays:summary('Sun')); add('Лунные лучи 3D',app.rays:summary('Moon'))
  add('Лучи ламп',app.rays:summary('Lights'))
  add('Отражения окружения',read(L,'EnvironmentSpecularScale'))
+ add('Мокрый город',app.cinematic.config and string.format('пятен %d · бликов %d',app.cinematic.filmVisible,app.cinematic.glintsVisible) or 'выкл')
  add('Влажность',string.format('%.0f%%',scene.wetLevel*100))
  add('Отражения','Reflectance/блики окружения не отражают динамически весь мир; SSR/RT/зеркало отсутствуют')
  local sky=scene.nodes.sky

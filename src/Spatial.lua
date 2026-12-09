@@ -29,18 +29,35 @@ local function emitter(p)
  local e=Instance.new('ParticleEmitter'); e.Name='Decorative'; e:SetAttribute('VisualStudioOwned',true); e.Enabled=false; e.Rate=0; e.Texture=smokeTexture; e.LightInfluence=0.65; e.WindAffectsDrag=false
  e.Shape=Enum.ParticleEmitterShape.Box; e.ShapeStyle=Enum.ParticleEmitterShapeStyle.Volume; e.Parent=p; return e
 end
+local layers={'weather','weather2','weather3'}
+local function sameGroup(a,b)
+ if a==b then return true end
+ for k,v in pairs(a) do
+  local old=b[k]
+  if type(v)=='table' then
+   if old[1]~=v[1] or old[2]~=v[2] or old[3]~=v[3] then return false end
+  elseif v~=old then return false end
+ end
+ return true
+end
 local function random(seed) local x=math.sin(seed*12.9898+78.233)*43758.5453; return x-math.floor(x) end
 function Spatial.new(s,folder) return setmetatable({s=s,folder=folder,fog={},weatherLayers={},acc=0,cursor=0,active=false,estimated=0,clock=0,flash=0},Spatial) end
 function Spatial:clear()
  for _,cell in ipairs(self.fog) do cell.p:Destroy() end; self.fog={}
  for _,layer in pairs(self.weatherLayers) do if layer.rain then layer.rain:destroy() end; layer.p:Destroy() end; self.weatherLayers={}; self.weather=nil
  if self.lightning then self.lightning:Destroy(); self.lightning=nil end
- self.estimated=0; self.active=false; self.screenRain=false; self.outdoors=false; self.rayQuery=nil; self.queryCharacter=nil; self.queryInitialized=nil
+ self.config=nil; self.estimated=0; self.active=false; self.screenRain=false; self.outdoors=false; self.rayQuery=nil; self.queryCharacter=nil; self.queryInitialized=nil
 end
 function Spatial:apply(config)
- local old=self.config; self.config=config; self.active=true
+ local old=self.config
+ if old and old.performance.ParticleBudget==config.performance.ParticleBudget
+  and old.performance.UpdateHz==config.performance.UpdateHz and sameGroup(config.fog,old.fog)
+  and sameGroup(config.weather,old.weather) and sameGroup(config.weather2,old.weather2) and sameGroup(config.weather3,old.weather3) then
+  self.config=config; return
+ end
+ self.config=config; self.active=true
  local f=config.fog; local total=config.performance.ParticleBudget; local active=0
- for _,id in ipairs({'weather','weather2','weather3'}) do if config[id].Enabled then active=active+1 end end
+ for _,id in ipairs(layers) do if config[id].Enabled then active=active+1 end end
  local ground=f.Enabled and (not f.DistanceEnabled or f.LayerGround)
  local fogBudget=ground and total*(active>0 and 0.6 or 1) or 0
  self.fogBudget=fogBudget; self.weatherBudget=total-fogBudget
@@ -64,7 +81,7 @@ function Spatial:apply(config)
   if not old or old.fog.Distribution~=f.Distribution or old.fog.Seed~=f.Seed then e:Clear(); cell.valid=false; e.Enabled=false end
  end
  local storm=false; self.flashInterval=60; self.screenRain=false
- for _,id in ipairs({'weather','weather2','weather3'}) do
+ for _,id in ipairs(layers) do
   local w=config[id]; local layer=self.weatherLayers[id]
   if w.Enabled then
    if not layer then local p=part(self.folder,'Weather_'..id,Vector3.new(60,1,60)); layer={p=p,e=emitter(p)}; self.weatherLayers[id]=layer end
@@ -98,7 +115,7 @@ function Spatial:apply(config)
    if r.fall and w.ScreenDrops then self.screenRain=true end
   elseif layer then if layer.rain then layer.rain:destroy() end; layer.p:Destroy(); self.weatherLayers[id]=nil end
  end
- local oldActive=0; if old then for _,id in ipairs({'weather','weather2','weather3'}) do if old[id].Enabled then oldActive=oldActive+1 end end end
+ local oldActive=0; if old then for _,id in ipairs(layers) do if old[id].Enabled then oldActive=oldActive+1 end end end
  if old and (oldActive~=active or old.fog.Enabled~=f.Enabled or old.performance.ParticleBudget>total) then
   for _,cell in ipairs(self.fog) do cell.e:Clear() end
   for _,layer in pairs(self.weatherLayers) do layer.e:Clear() end
@@ -190,7 +207,10 @@ function Spatial:step(dt)
   if roof and layer.rain then layer.rain:clear() end
   local gust=1+math.sin(self.clock*0.71)*w.Turbulence
   local angle=math.rad(w.Direction); local wind=w.Wind*(r.wind or 1)*gust
-  layer.e.Acceleration=Vector3.new(math.cos(angle)*wind,w.Mode=='Fireflies' and 0 or (r.fall and -12 or -0.2),math.sin(angle)*wind)
+  if not layer.rain then
+   local accel=Vector3.new(math.cos(angle)*wind,w.Mode=='Fireflies' and 0 or (r.fall and -12 or -0.2),math.sin(angle)*wind)
+   if layer.e.Acceleration~=accel then layer.e.Acceleration=accel end
+  end
  end
  local estimate=0
  for _,cell in ipairs(self.fog) do if cell.valid then estimate=estimate+cell.e.Rate*cell.e.Lifetime.Max end end

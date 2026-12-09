@@ -11,19 +11,43 @@ local function kelvin(k)
  return Color3.fromRGB(math.clamp(r,0,255),math.clamp(g,0,255),math.clamp(b,0,255))
 end
 local function multiply(a,b) return Color3.new(a.R*b.R,a.G*b.G,a.B*b.B) end
+local wetMaterials={Asphalt=true,Concrete=true,Cobblestone=true,Slate=true,Marble=true,Granite=true,WoodPlanks=true,Rock=true}
+local lightTypes={'PointLight','SpotLight','SurfaceLight'}
+function Scene:enqueue(o,wetOnly)
+ local pending=self.pending[o]
+ if not pending then
+  local queue=self.parts[o] and self.queue or self.urgent
+  queue[#queue+1]=o
+ end
+ if not pending or not wetOnly then self.pending[o]=wetOnly and 'wet' or 'all' end
+end
+function Scene:enqueueSet(index,wetOnly)
+ for o in pairs(index) do self:enqueue(o,wetOnly) end
+end
 function Scene.new(services)
- local self=setmetatable({s=services,state=State.new(),groups={},created={},nodes={},connections={},queue={},head=1,index={},emissiveIndex={},lightIndex={},wetLevel=0,wetBucket=-1,active=false,config=nil,managedLights={}},Scene)
+ local self=setmetatable({s=services,state=State.new(),groups={},created={},nodes={},connections={},queue={},pending={},head=1,urgent={},urgentHead=1,index={},parts={},worldEffects={},lightsByType={PointLight={},SpotLight={},SurfaceLight={}},emissiveIndex={},lightIndex={},wetLevel=0,wetBucket=-1,active=false,config=nil,managedLights={}},Scene)
  self.folder=Instance.new('Folder'); self.folder.Name='VXNQR_VisualStudio_Decor'; self.folder:SetAttribute('VisualStudioOwned',true); self.folder.Parent=services.Workspace
  local function track(o)
   if o:IsDescendantOf(self.folder) then return end
-  if o:IsA('BasePart') or o:IsA('ParticleEmitter') or o:IsA('Beam') or o:IsA('Trail') then self.emissiveIndex[o]=true end
-  if o:IsA('Light') then self.lightIndex[o]=true end
-  if o:IsA('BasePart') or o:IsA('Light') or o:IsA('PostEffect') then self.index[o]=true; if self.active then table.insert(self.queue,o) end end
+  local container
+  if o:IsA('BasePart') then
+   container=self.parts; self.emissiveIndex[o]=true
+  elseif o:IsA('Light') then
+   container=self.lightsByType[o.ClassName]; self.lightIndex[o]=true
+  elseif o:IsA('PostEffect') then container=self.worldEffects
+  elseif o:IsA('ParticleEmitter') or o:IsA('Beam') or o:IsA('Trail') then self.emissiveIndex[o]=true end
+  if container then
+   container[o]=true; self.index[o]=true
+   if self.active then self:enqueue(o) end
+  end
  end
  for _,o in ipairs(services.Workspace:GetDescendants()) do track(o) end
  table.insert(self.connections,services.Workspace.DescendantAdded:Connect(track))
  table.insert(self.connections,services.Workspace.DescendantRemoving:Connect(function(o)
-  self.index[o]=nil; self.emissiveIndex[o]=nil; self.lightIndex[o]=nil; self.state:releaseObject(o)
+  if not self.index[o] and not self.emissiveIndex[o] and not self.lightIndex[o] and not self.state.records[o] then return end
+  self.index[o]=nil; self.parts[o]=nil; self.worldEffects[o]=nil; self.emissiveIndex[o]=nil; self.lightIndex[o]=nil
+  local lights=self.lightsByType[o.ClassName]; if lights then lights[o]=nil end
+  self.state:releaseObject(o)
   for _,g in pairs(self.groups) do g[o]=nil end
  end))
  table.insert(self.connections,services.Lighting.ChildAdded:Connect(function(o)
@@ -106,7 +130,7 @@ function Scene:camera()
   self.cameraConnection=camera.ChildAdded:Connect(function(o) if self.active then self:suppress(o) end end)
  end
 end
-function Scene:world(o)
+function Scene:world(o,wetOnly)
  if not self.active or not o.Parent then return end
  local c=self.config
  if o:IsA('Light') then
@@ -130,20 +154,30 @@ function Scene:world(o)
    else self.state:release(o,'Shadows') end
   else self.state:releaseObject(o) end
  elseif o:IsA('BasePart') and o~=self.s.Workspace.Terrain then
+  local shadow=c.shadows
+  local casters=not wetOnly and self.shadowManaged and shadow.Enabled and (shadow.Characters or shadow.Environment)
+  local oldReflection=self.groups.reflection
+  local oldColor=self.groups.surfaceColor
+  local surfaces=(self.reflectionManaged and c.reflection.Enabled) or (self.environmentManaged and c.environment.Enabled) or (oldReflection and oldReflection[o]) or (oldColor and oldColor[o])
+  local material=surfaces and o.Material.Name
+  if wetOnly and not wetMaterials[material] then
+   if not (oldReflection and oldReflection[o]) and not (oldColor and oldColor[o]) then return end
+  end
+  if not casters and not surfaces then return end
   local model=o:FindFirstAncestorOfClass('Model'); local character=false
   while model do
    if model:FindFirstChildOfClass('Humanoid') then character=true; break end
    model=model:FindFirstAncestorOfClass('Model')
   end
   local enable=self.shadowManaged and c.shadows.Enabled and ((character and c.shadows.Characters) or (not character and c.shadows.Environment))
-  if self.shadowManaged then if enable then self:write('cast',o,'CastShadow',true) else self.state:release(o,'CastShadow') end end
-  if character or (not self.reflectionManaged and not self.environmentManaged) then return end
-  local mat=o.Material.Name
+  if not wetOnly and self.shadowManaged then if enable then self:write('cast',o,'CastShadow',true) else self.state:release(o,'CastShadow') end end
+  if character or not surfaces then return end
+  local mat=material
   local selected=(c.reflection.Metal and (mat=='Metal' or mat=='DiamondPlate' or mat=='CorrodedMetal')) or
    (c.reflection.Stone and (mat=='Marble' or mat=='Granite' or mat=='Slate' or mat=='Cobblestone')) or
    (c.reflection.Gloss and (mat=='SmoothPlastic' or mat=='Concrete' or mat=='Asphalt'))
   local wet=self.reflectionManaged and c.reflection.Enabled and (c.reflection.AutoWet and self.wetLevel or (c.reflection.Wet and c.reflection.WetAmount or 0)) or 0
-  local wettable=mat=='Asphalt' or mat=='Concrete' or mat=='Cobblestone' or mat=='Slate' or mat=='Marble' or mat=='Granite' or mat=='WoodPlanks' or mat=='Rock'
+  local wettable=wetMaterials[mat]
   local reflect=self.reflectionManaged and c.reflection.Enabled and selected and c.reflection.Reflectance or (self.state:base(o,'Reflectance') or 0)
   if wettable and wet>0 then reflect=reflect+(math.max(reflect,c.reflection.WetReflectance)-reflect)*wet end
   if (self.reflectionManaged and c.reflection.Enabled and selected) or (wettable and wet>0) then self:write('reflection',o,'Reflectance',reflect) else self.state:release(o,'Reflectance') end
@@ -280,10 +314,11 @@ function Scene:applySky(v,sec)
 end
 function Scene:refreshWorld()
  if self.head<=#self.queue then self.refreshRequested=true; return end
- self.queue={}; self.head=1; for o in pairs(self.index) do table.insert(self.queue,o) end
+ self:enqueueSet(self.parts,true)
 end
 function Scene:apply(c,category,immediate)
- local oldShadows=self.config and self.config.shadows
+ local old=self.config
+ local oldShadows=old and old.shadows
  local s=c.shadows
  local recalculateCasters=not self.shadowManaged or not oldShadows
   or oldShadows.Enabled~=s.Enabled or oldShadows.Artificial~=s.Artificial
@@ -297,7 +332,7 @@ function Scene:apply(c,category,immediate)
  if wants('shadows') then self.shadowManaged=true end
  if wants('reflection') then self.reflectionManaged=true end
  if wants('environment') then self.environmentManaged=true end
- for _,id in ipairs({'PointLight','SpotLight','SurfaceLight'}) do if wants(id) or wants('lightGlobal') then self.managedLights[id]=true end end
+ for _,id in ipairs(lightTypes) do if wants(id) or wants('lightGlobal') then self.managedLights[id]=true end end
  if wants('lighting') then
   local v=c.lighting
   if v.Enabled then
@@ -313,6 +348,7 @@ function Scene:apply(c,category,immediate)
  if wants('shadows') then
   if c.shadows.Enabled then self:write('shadows',L,'GlobalShadows',c.shadows.GlobalShadows); self:write('shadows',L,'ShadowSoftness',c.shadows.ShadowSoftness,sec)
   else self:release('shadows'); self:release('cast') end
+  if not c.shadows.Enabled or (not c.shadows.Characters and not c.shadows.Environment) then self:release('cast') end
   if not c.shadows.Enabled or not c.shadows.Artificial then self:release('lampShadows') end
  end
  if wants('atmosphere') or wants('fog') then
@@ -378,7 +414,7 @@ function Scene:apply(c,category,immediate)
   if signature~=self.suppressSignature then
    self.suppressSignature=signature; self:release('suppress')
    for _,o in ipairs(L:GetChildren()) do self:suppress(o) end
-   self:camera()
+   self:camera(); self:enqueueSet(self.worldEffects)
   end
  end
  if wants('water') then
@@ -386,8 +422,14 @@ function Scene:apply(c,category,immediate)
   else self:release('water') end
  end
  for _,id in ipairs({'PointLight','SpotLight','SurfaceLight','reflection','environment'}) do if wants(id) and not c[id].Enabled then self:release(id) end end
- if not category or (wants('shadows') and recalculateCasters) or wants('reflection') or wants('environment') or wants('PointLight') or wants('SpotLight') or wants('SurfaceLight') or wants('lightGlobal') then
-  self.queue={}; self.head=1; for o in pairs(self.index) do table.insert(self.queue,o) end
+ local artificialChanged=wants('shadows') and (not oldShadows or oldShadows.Enabled~=s.Enabled or oldShadows.Artificial~=s.Artificial)
+ if (wants('shadows') and (not category or recalculateCasters) and s.Enabled and (s.Characters or s.Environment)) or
+  (wants('reflection') and (c.reflection.Enabled or (old and old.reflection.Enabled))) or
+  (wants('environment') and (c.environment.Enabled or (old and old.environment.Enabled))) then
+  self:enqueueSet(self.parts)
+ end
+ for _,id in ipairs(lightTypes) do
+  if wants(id) or wants('lightGlobal') or artificialChanged then self:enqueueSet(self.lightsByType[id]) end
  end
 end
 function Scene:stepMotion(dt)
@@ -397,7 +439,9 @@ function Scene:stepMotion(dt)
  local camera=self.s.Workspace.CurrentCamera
  local base=p.Blur and p.BlurSize or 0
  if not camera then
-  self.motionCamera=nil; self.motionBlur=0; blur.Size=base; blur.Enabled=base>0
+  self.motionCamera=nil; self.motionBlur=0
+  if blur.Size~=base then blur.Size=base end
+  if blur.Enabled~=(base>0) then blur.Enabled=base>0 end
   return
  end
  local frame=camera.CFrame
@@ -414,7 +458,8 @@ function Scene:stepMotion(dt)
  local current=self.motionBlur or 0
  self.motionBlur=current+(target-current)*(1-math.exp(-math.min(dt,0.25)*(target>current and 19 or 13)))
  local size=math.max(base,self.motionBlur)
- blur.Enabled=size>0.08; blur.Size=size
+ if blur.Enabled~=(size>0.08) then blur.Enabled=size>0.08 end
+ if blur.Size~=size then blur.Size=size end
 end
 function Scene:stepFocus(dt)
  local config=self.focusConfig
@@ -447,6 +492,17 @@ function Scene:stepFocus(dt)
   else dof.FocusDistance=current+difference*(1-math.exp(-dt*config.FocusSpeed)) end
  end
 end
+function Scene:drain(queue,head,limit)
+ local count=0
+ while count<limit do
+  local o=queue[head]; if not o then break end
+  local scope=self.pending[o]; self.pending[o]=nil
+  queue[head]=false; head=head+1; count=count+1
+  if o.Parent and self.index[o] and scope then self:world(o,scope=='wet') end
+ end
+ if head>1 and queue[head]==nil then return {},1,count end
+ return queue,head,count
+end
 function Scene:step(dt)
  self.state:step(dt)
  if not self.active then return end
@@ -457,15 +513,13 @@ function Scene:step(dt)
   if sky.elapsed>=6 then sky.state='fallback'; sky.timedOut=true; sky.refresh=true end
  end
  if sky and sky.refresh then sky.refresh=false; self:applySky(self.appliedSkyConfig,0) end
- if self.queue[self.head] then
-  local limit=self.config.performance.WorldBatch
-  for _=1,limit do
-   local o=self.queue[self.head]; if not o then break end
-   self.queue[self.head]=false; self.head=self.head+1
-   if o.Parent and self.index[o] then self:world(o) end
-  end
+ local remaining=self.config.performance.WorldBatch
+ if self.urgent[self.urgentHead] then
+  local used
+  self.urgent,self.urgentHead,used=self:drain(self.urgent,self.urgentHead,remaining)
+  remaining=remaining-used
  end
- if self.head>1 and self.queue[self.head]==nil then self.queue={}; self.head=1 end
+ if self.queue[self.head] then self.queue,self.head=self:drain(self.queue,self.head,remaining) end
  -- Time lock is opt-in; no other game property is continuously reasserted.
  if self.refreshRequested and self.head==1 and #self.queue==0 then self.refreshRequested=false; self:refreshWorld() end
  if self.reflectionManaged and self.config.reflection.Enabled and self.config.reflection.AutoWet then
@@ -482,7 +536,7 @@ end
 function Scene:stop()
  self.cameraManaged=false; self.fovCamera=nil
  self.focusConfig=nil; self.focusCamera=nil; self.focusTarget=nil; self.focusParams=nil; self.focusCharacter=nil; self.focusFilterSet=false
- self.active=false; self.blurConfig=nil; self.motionCamera=nil; self.motionFrame=nil; self.motionBlur=0; self.queue={}; self.head=1; self.refreshRequested=false
+ self.active=false; self.blurConfig=nil; self.motionCamera=nil; self.motionFrame=nil; self.motionBlur=0; self.queue={}; self.urgent={}; self.pending={}; self.head=1; self.urgentHead=1; self.refreshRequested=false; self.wetBucket=-1
  if self.cameraConnection then self.cameraConnection:Disconnect(); self.cameraConnection=nil end
  self.state:restore(); self.groups={}
  for o in pairs(self.created) do o:Destroy() end
@@ -492,7 +546,7 @@ end
 function Scene:destroy()
  self:stop(); self.state.alive=false
  for _,c in ipairs(self.connections) do c:Disconnect() end
- self.connections={}; self.index={}; self.emissiveIndex={}; self.lightIndex={}; self.folder:Destroy()
+ self.connections={}; self.index={}; self.parts={}; self.worldEffects={}; self.lightsByType={}; self.emissiveIndex={}; self.lightIndex={}; self.folder:Destroy()
 end
 Scene.rgb=rgb
 return Scene

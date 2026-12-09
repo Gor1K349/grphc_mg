@@ -13,6 +13,8 @@ function vectorMT.__index(v,k)
  if k=='Unit' then local len=math.sqrt(v.X*v.X+v.Y*v.Y+v.Z*v.Z); return Vector3.new(v.X/len,v.Y/len,v.Z/len) end
  if k=='Magnitude' then return math.sqrt(v.X*v.X+v.Y*v.Y+(v.Z or 0)^2) end
  if k=='Lerp' then return function(a,b,t) return a+(b-a)*t end end
+ if k=='Dot' then return function(a,b) return a.X*b.X+a.Y*b.Y+a.Z*b.Z end end
+ if k=='Cross' then return function(a,b) return Vector3.new(a.Y*b.Z-a.Z*b.Y,a.Z*b.X-a.X*b.Z,a.X*b.Y-a.Y*b.X) end end
 end
 local function vec(x,y,z,kind) return setmetatable({_type=kind or 'Vector3',X=x or 0,Y=y or 0,Z=z or 0},vectorMT) end
 function vectorMT.__add(a,b) return vec(a.X+b.X,a.Y+b.Y,a.Z+b.Z,a._type) end
@@ -22,7 +24,8 @@ local frameMT={}
 function frameMT.__add(cf,offset)
  return setmetatable({Position=cf.Position+offset,LookVector=cf.LookVector},frameMT)
 end
-CFrame={lookAt=function(position,target) return setmetatable({Position=position,LookVector=(target-position).Unit},frameMT) end}
+CFrame={lookAt=function(position,target) return setmetatable({Position=position,LookVector=(target-position).Unit},frameMT) end,
+ fromMatrix=function(position,right,up,back) return setmetatable({Position=position,LookVector=-back},frameMT) end}
 function vectorMT.__unm(a) return vec(-a.X,-a.Y,-a.Z,a._type) end
 function vectorMT.__eq(a,b) return a.X==b.X and a.Y==b.Y and a.Z==b.Z end
 Vector3={new=function(x,y,z) return vec(x,y,z) end}; Vector2={new=function(x,y) return vec(x,y,0,'Vector2') end}
@@ -56,7 +59,7 @@ end
 function instMT.__index(o,k)
  if methods[k] then return methods[k] end
  if k=='CFrame' and o.ClassName=='Camera' and o._props.CFrame and o._props.CFrame.LookVector then return o._props.CFrame end
- if k=='CFrame' or k=='WorldCFrame' then return {Position=o.Position,LookVector=Vector3.new(0,0,-1),VectorToWorldSpace=function(_,v) return v end,PointToObjectSpace=function(_,v) return v-o.Position end,PointToWorldSpace=function(_,v) return o.Position+v end} end
+ if k=='CFrame' or k=='WorldCFrame' then return {Position=o.Position,LookVector=Vector3.new(0,0,-1),VectorToWorldSpace=function(_,v) return v end,VectorToObjectSpace=function(_,v) return v end,PointToObjectSpace=function(_,v) return v-o.Position end,PointToWorldSpace=function(_,v) return o.Position+v end} end
  if k=='WorldPosition' then return o.Parent and o.Parent.Position+o.Position or o.Position end
  if k=='AbsoluteSize' then
   if o.ClassName=='ScreenGui' then return Vector2.new(1280,800) end

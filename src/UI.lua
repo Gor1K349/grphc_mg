@@ -21,7 +21,7 @@ function UI.new(app)
  round(self.window,14); make('UIStroke',{Color=Color3.fromRGB(64,85,107),Thickness=1,Transparency=0.2},self.window)
  make('UIGradient',{Color=ColorSequence.new(colors.panel,colors.bg),Rotation=35},self.window)
  self.top=make('Frame',{Size=UDim2.new(1,0,0,58),BackgroundColor3=colors.panel,BackgroundTransparency=0.1,Active=true},self.window)
- local title=label(self.top,Presets.title,16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
+ local title=label(self.top,Presets.title..' · JJS TEST',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
  local actions={{'—',function() self:toggleMinimize() end},{'□',function() self:toggleMaximize() end},{'×',function() self.app:quit() end}}
  for i,a in ipairs(actions) do
   local button=self:button(self.top,a[1],a[2],false)
@@ -30,7 +30,7 @@ function UI.new(app)
  self.side=make('ScrollingFrame',{Position=UDim2.fromOffset(12,70),Size=UDim2.new(0,205,1,-122),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y},self.window)
  make('UIListLayout',{Padding=UDim.new(0,4),SortOrder=Enum.SortOrder.LayoutOrder},self.side)
  self.tabs={}
- local tabs={{'home','Главная'},{'presets','Графические пресеты'},{'lighting','Глобальное освещение'},{'lights','Источники света'},{'shadows','Тени'},{'atmosphere','Атмосфера'},{'fog','Туман'},{'sky','Небо'},{'clouds','Облака'},{'grading','Цветокоррекция'},{'post','Постобработка'},{'reflection','Отражения'},{'water','Вода'},{'weather','Погода'},{'environment','Материалы / окружение'},{'custom','Свои пресеты / JSON'},{'performance','Производительность'},{'settings','Настройки'}}
+ local tabs={{'home','Главная'},{'presets','Графические пресеты'},{'lighting','Глобальное освещение'},{'lights','Источники света'},{'shadows','Тени'},{'atmosphere','Атмосфера'},{'fog','Туман'},{'sky','Небо'},{'clouds','Облака'},{'grading','Цветокоррекция'},{'post','Постобработка'},{'reflection','Отражения'},{'cinematic','Мокрый город · JJS'},{'water','Вода'},{'weather','Погода'},{'environment','Материалы / окружение'},{'custom','Свои пресеты / JSON'},{'performance','Производительность'},{'settings','Настройки'}}
  for i,tab in ipairs(tabs) do
   local button=self:button(self.side,string.format('%02d  %s',i,tab[2]),function() self:show(tab[1]) end,false)
   button.LayoutOrder=i; button.TextSize=12; button.TextXAlignment=Enum.TextXAlignment.Left
@@ -336,6 +336,7 @@ function UI:show(tab)
   self:text('Свет создаёт настроение.',26)
   self:text(#Presets.art..' художественных пресетов и отдельное небо. Начни с Morning Serenity, затем настрой картинку под свою карту.')
   self:button(self.body,'Применить Morning Serenity',function() self.app:art('Morning Serenity'); self:show('home') end,true)
+  self:button(self.body,'Blue Hour · Мокрый город',function() self.app:applyWetCity(); self:show('cinematic') end,true)
   self:button(self.body,'Открыть графические пресеты',function() self:show('presets') end,true)
   self:button(self.body,'Скрыть окно · эффекты остаются',function() self.hidden=true; self.window.Visible=false end,true)
   self:button(self.body,'Original / Enhanced',function() self.app:toggle() end,true)
@@ -391,6 +392,10 @@ function UI:show(tab)
     end,true)
    end
   end
+  if tab=='cinematic' then
+   self:button(self.body,'Применить Blue Hour · Мокрый город',function() self.app:applyWetCity(); self:show('cinematic') end,true)
+   self:button(self.body,'Настроить низкий туман',function() self:show('fog') end,true)
+  end
   if tab=='fog' then
    self:button(self.body,'Расширить приземный туман',function()
     local fog=Schema.clone(self.app.current.fog)
@@ -434,6 +439,10 @@ function UI:show(tab)
   elseif tab=='performance' then
    self:text('FPS и время кадра показаны в строке состояния. Число частиц — верхняя оценка Rate × Lifetime; внутренний счётчик GPU недоступен.')
    self:text('Крупные слои прозрачного тумана и тени от множества ламп дороги для GPU. Качество не снижается автоматически.')
+   self:button(self.body,'Измерить FPS и p95 · 10 секунд',function()
+    local _,message=self.app:measureFrames(); self:status(message)
+   end,true)
+   if self.app.lastFrameMeasurement then self:text(self.app.lastFrameMeasurement) end
    self:text('Диагностика',20)
    self:button(self.body,'Обновить диагностику',function() self:show('performance') end,true)
    for _,line in ipairs(self.app:diagnostics()) do self:text(line) end

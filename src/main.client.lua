@@ -4,6 +4,7 @@ local Presets=require(script.Parent.Presets)
 local Config=require(script.Parent.Config)
 local Scene=require(script.Parent.Scene)
 local Spatial=require(script.Parent.Spatial)
+local Cinematic=require(script.Parent.Cinematic)
 local UI=require(script.Parent.UI)
 local Emission=require(script.Parent.Emission)
 local Rays=require(script.Parent.Rays)
@@ -23,7 +24,8 @@ if previous then
   assert(ok,'Предыдущий редактор не завершился: '..tostring(err))
  else error('Найдено окно Visual Studio без обработчика завершения; перезайди в игру') end
 end
-local app={services=services,config=Config.new(services.HttpService,Presets.storagePath),current=Schema.defaults(),history={},enabled=false,dead=false,name='Custom',description='',gesture=false,dirty=false,faults={},blocked={}}
+local testStorage=(Presets.storagePath:gsub('%.json$','_JJS_Cinematic_Test.json'))
+local app={services=services,config=Config.new(services.HttpService,testStorage),current=Schema.defaults(),history={},enabled=false,dead=false,name='Custom',description='',gesture=false,dirty=false,faults={},blocked={}}
 -- Optional executor file helpers only; no filesystem access is required to run.
 local storageRead=type(readfile)=='function' and readfile or nil
 local storageWrite=type(writefile)=='function' and writefile or nil
@@ -31,6 +33,7 @@ app.config:load(storageRead)
 app.current=app.config.last or Schema.clone(Presets.art[7].config)
 app.scene=Scene.new(services)
 app.spatial=Spatial.new(services,app.scene.folder)
+app.cinematic=Cinematic.new(services,app.scene)
 app.emission=Emission.new(services,app.scene)
 app.rays=Rays.new(services,app.scene,app.emission)
 app.timeline=Timeline.new(app.config.skies)
@@ -75,6 +78,7 @@ function app:activate(category,immediate)
   local manual=self.scene.groups.lighting
   if hadCycle and manual and manual[services.Lighting] and manual[services.Lighting].ClockTime and self.current.lighting.Enabled then self.scene:write('lighting',services.Lighting,'ClockTime',self.current.lighting.ClockTime,self.current.settings.Smooth and self.current.settings.Transition or 0) end
  end
+ if not wasEnabled or not category or category=='cinematic' then self.cinematic:configure(runtime) end
  self.emission:configure(runtime); self.rays:configure(runtime); self.timeline:configure(runtime,category)
  self.blocked={}; self.faults={}
  self.dirty=true
@@ -137,6 +141,21 @@ function app:art(name)
  self:replace(c,preset.name,preset.description)
 end
 local sceneGroups={'lighting','shadows','atmosphere','sky','clouds','grading'}
+function app:applyWetCity()
+ local c=Schema.clone(Presets.find('Blue Hour').config)
+ c.settings=Schema.clone(self.current.settings); c.performance=Schema.clone(self.current.performance)
+ local selected=self.current.sky.KeepOnPreset and self.current.sky or self.config.skies['Blue Hour']
+ c.sky=Presets.skyFor(Presets.find('Blue Hour'),selected)
+ for _,id in ipairs({'weather','weather2','weather3'}) do c[id]=Schema.clone(self.current[id]) end
+ c.cinematic.Enabled=true
+ local fog=c.fog
+ fog.Enabled=true; fog.LayerGround=true; fog.Distribution='Ground'
+ fog.Color={157,185,216}; fog.Height=1; fog.Thickness=4; fog.Density=0.58
+ fog.Radius=230; fog.CloudSize=34; fog.FarGrowth=0.85; fog.Cells=52; fog.CellsPerUpdate=10
+ fog.SurfaceHeightLimit=24; fog.ScanAbove=12; fog.Patchiness=0.32; fog.Speed=0.9
+ fog.NearClearance=0.45; fog.Layers=2; fog.UpperIntensity=0.45
+ return self:replace(c,'Blue Hour · Мокрый город','Мокрые улицы, блики тёплых ламп и низкая синяя дымка.')
+end
 function app:applyScene(name)
  local preset=Presets.find(name)
  if not preset then return end
@@ -158,10 +177,27 @@ function app:compareShadows()
  self.timeline:configure(runtime,'shadows')
  return true,self.shadowCompareOriginal and 'A · коррекция теней выключена для сравнения' or 'B · коррекция теней включена'
 end
+function app:measureFrames()
+ if self.frameMeasurement then return false,'Замер уже идёт' end
+ self.frameMeasurement={elapsed=0,samples={},name=self.enabled and self.name or 'Original'}
+ return true,'Замер 10 секунд. Для сравнения сохрани ракурс и настройки.'
+end
+function app:recordFrame(dt)
+ local measurement=self.frameMeasurement
+ if not measurement then return end
+ measurement.elapsed=measurement.elapsed+dt
+ local samples=measurement.samples
+ samples[#samples+1]=dt
+ if measurement.elapsed<10 then return end
+ table.sort(samples)
+ self.lastFrameMeasurement=string.format('%s · %.1f FPS · p95 %.1f мс · %d кадров',measurement.name,#samples/measurement.elapsed,1000*samples[math.ceil(#samples*0.95)],#samples)
+ self.frameMeasurement=nil
+ self.ui:status(self.lastFrameMeasurement)
+end
 function app:diagnostics() return Diagnostics.report(self) end
 function app:reset(category) self:merge(category,Schema.defaults()[category]) end
 function app:disable()
- self.enabled=false; self.shadowCompareOriginal=false; self.timeActive=false; self.dynamicActive=false; self.spatialActive=false; self.emissionActive=false; self.raysActive=false; self.rays:clear(); self.emission:clear(); self.spatial:clear(); self.scene:stop(); self.dirty=true
+ self.enabled=false; self.shadowCompareOriginal=false; self.timeActive=false; self.dynamicActive=false; self.spatialActive=false; self.emissionActive=false; self.raysActive=false; self.rays:clear(); self.emission:clear(); self.spatial:clear(); self.cinematic:clear(); self.scene:stop(); self.dirty=true
 end
 function app:toggle() if self.enabled then self:disable() else self:activate() end end
 function app:undo()
@@ -187,11 +223,11 @@ function app:quit()
  self:persist(); self.dead=true
  if self.heartbeat then self.heartbeat:Disconnect(); self.heartbeat=nil end
  services.RunService:UnbindFromRenderStep('VES_CameraEffects')
- self.rays:clear(); self.emission:destroy(); self.spatial:clear(); self.scene:destroy(); self.ui:destroy()
+ self.rays:clear(); self.emission:destroy(); self.spatial:clear(); self.cinematic:clear(); self.scene:destroy(); self.ui:destroy()
 end
 local ok,err=pcall(function() app.ui=UI.new(app) end)
 if not ok then
- app.rays:clear(); app.emission:destroy(); app.spatial:clear(); app.scene:destroy()
+ app.rays:clear(); app.emission:destroy(); app.spatial:clear(); app.cinematic:clear(); app.scene:destroy()
  local partial=playerGui:FindFirstChild('VXNQR_VisualStudio'); if partial then partial:Destroy() end
  error('Visual Studio UI: '..tostring(err))
 end
@@ -213,6 +249,7 @@ app.heartbeat=services.RunService.Heartbeat:Connect(function(dt)
  if app.enabled then
   run('Scene',function() app.scene:step(dt) end,function() app:disable() end)
   run('Spatial',function() app.spatial:step(dt) end,function() app.spatial:clear() end)
+  if app.cinematic.config then run('Cinematic',function() app.cinematic:step(dt) end,function() app.cinematic:clear() end) end
   run('Emission',function() app.emission:step(dt) end,function() app.emission:clear() end)
   run('Rays',function() app.rays:step(dt) end,function() app.rays:clear() end)
   run('Timeline',function()
@@ -227,6 +264,7 @@ app.heartbeat=services.RunService.Heartbeat:Connect(function(dt)
   end)
  end
  run('UI',function() app.ui:step(dt) end)
+ if app.frameMeasurement then app:recordFrame(dt) end
  frames=frames+1; elapsed=elapsed+dt; saveElapsed=saveElapsed+dt
  if elapsed>=1 then
   local effectCount=0

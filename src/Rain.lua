@@ -31,6 +31,8 @@ function Rain:step(dt,center,workspace,params,w,recipe,budget,color)
  local rate=math.min(w.Rate*w.Intensity*recipe.rate,limit/math.max(0.1,life))
  self.credit=math.min(12,self.credit+math.min(dt,0.1)*rate)
  local velocity
+ local width=math.clamp(w.Size*0.12,0.014,0.045)
+ local jitter=w.Spread*0.045
  local count=0
  local parts,frames=self.moveParts,self.moveFrames
  for i=1,limit do
@@ -57,7 +59,6 @@ function Rain:step(dt,center,workspace,params,w,recipe,budget,color)
    local theta=math.random()*math.pi*2
    local distance=radius*math.random()^w.RainNearBias
    local position=center+Vector3.new(math.cos(theta)*distance,4+math.random()*13,math.sin(theta)*distance)
-   local jitter=w.Spread*0.045
    local v=velocity+Vector3.new((math.random()-0.5)*jitter,(math.random()-0.5)*speed*0.15,(math.random()-0.5)*jitter)
    local length=math.clamp(w.Size*recipe.size*6,0.32,2.5)*(0.7+math.random()*0.6)
    local hit=workspace:Raycast(position,v*life,params)
@@ -65,13 +66,15 @@ function Rain:step(dt,center,workspace,params,w,recipe,budget,color)
    if span>0.04 then
     drop.life=span; drop.position=position; drop.velocity=v
     drop.rotation=CFrame.lookAt(origin,v,streakUp)
-    local width=math.clamp(w.Size*0.12,0.014,0.045)
-    drop.part.Size=Vector3.new(width,width,length)
+    local size=Vector3.new(width,width,length)
+    if drop.part.Size~=size then drop.part.Size=size end
    end
   end
   if drop.life then
-   local distance=(drop.position-center).Magnitude
-   local fade=math.min(1,distance/4,drop.life*14)
+   local delta=drop.position-center
+   local distanceSquared=delta:Dot(delta)
+   local distanceFade=distanceSquared>=16 and 1 or math.sqrt(distanceSquared)/4
+   local fade=math.min(distanceFade,drop.life*14)
    local p=drop.part
    local transparency=1-w.Opacity*0.66*fade
    if drop.color~=color then drop.color=color; p.Color=color end
