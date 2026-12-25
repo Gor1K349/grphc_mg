@@ -1,4 +1,4 @@
--- Universal Lighting 1.0.0 | client-only, standalone Luau
+-- Universal Lighting 1.0.0a | client-only, standalone Luau
 -- Shadow algorithms adapted from grphc_mg 883c46e (State, Lamp, Projection).
 -- No external modules, place-specific paths, sky replacements or color grading.
 local settings={
@@ -848,7 +848,8 @@ function app:start()
   end
  end)
  self.bound=true
- if script and script:IsA('LocalScript') then
+ -- A standalone Lua environment may expose a placeholder instead of a Roblox script.
+ if typeof(script)=='Instance' and script:IsA('LocalScript') then
   connect(self.connections,script.Destroying,function() self:quit() end)
  end
 end
