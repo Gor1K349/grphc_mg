@@ -47,7 +47,7 @@ NumberRange={new=function(a,b) return {Min=a,Max=b or a} end}
 NumberSequenceKeypoint={new=function(t,v) return {Time=t,Value=v} end}
 NumberSequence={new=function(a) return {_type='NumberSequence',data=a} end}
 ColorSequence={new=function(a,b) return {_type='ColorSequence',a=a,b=b,Keypoints={{Value=a}}} end}
-TweenInfo={new=function(...) return {...} end}; RaycastParams={new=function() return {} end}
+TweenInfo={new=function(...) return {...} end}; OverlapParams={new=function() return {} end}; RaycastParams={new=function() return {} end}
 local methods={}; local instMT={}; local nextId=0
 local signals={InputBegan=true,InputChanged=true,InputEnded=true,MouseEnter=true,MouseLeave=true,Activated=true,FocusLost=true,ChildAdded=true,DescendantAdded=true,DescendantRemoving=true}
 local guiClasses={Frame=true,TextBox=true,TextButton=true,ImageLabel=true,TextLabel=true,ScrollingFrame=true}
@@ -81,6 +81,11 @@ function instMT.__newindex(o,k,v)
   o._props.Parent=v
   if v then table.insert(v._children,o); v.ChildAdded:Fire(o); fireAncestor(v,'DescendantAdded',o) end
  else
+  if k=='LightingStyle' and o._props.RefuseStyle then
+   o._props.attempts=(o._props.attempts or 0)+1
+   if o._props.RefuseStyle=='ignore' then return end
+   error('LightingStyle cannot be assigned')
+  end
   -- Detect a known engine type error instead of accepting all values silently.
   if k=='EmissionDirection' then assert(typeof(v)=='EnumItem','EmissionDirection expects EnumItem') end
   o._props[k]=v
@@ -144,6 +149,7 @@ services.Workspace.BulkMoveTo=function(_,parts,frames,mode)
   p.CFrame=frames[i]; p.Position=frames[i].Position
  end
 end
+services.Workspace.GetPartBoundsInRadius=function() return {} end
 services.Workspace.Raycast=function(_,origin,direction)
  if direction.Y<0 then return {Position=Vector3.new(origin.X,0,origin.Z),Normal=Vector3.new(0,1,0),Material=Enum.Material.Grass,Instance=terrain} end
  return nil

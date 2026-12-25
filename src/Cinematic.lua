@@ -1,9 +1,15 @@
 -- Local wet-road film and reflected lamp highlights for the JJS test build.
 local Cinematic={}; Cinematic.__index=Cinematic
 local up=Vector3.new(0,1,0)
+local filmTint=Color3.fromRGB(18,30,49)
+local function nearer(a,b) return a.distance<b.distance end
+local function query()
+ local params=RaycastParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude; params.IgnoreWater=false
+ return params
+end
 local roadMaterials={Asphalt=true,Concrete=true,Cobblestone=true,Pavement=true}
 local filmTexture='rbxasset://textures/particles/smoke_main.dds'
-local faces={Front=Vector3.new(0,0,-1),Back=Vector3.new(0,0,1),Top=up,Bottom=-up,Left=Vector3.new(-1,0,0),Right=Vector3.new(1,0,0)}
+local Lamp=require(script.Parent.Lamp)
 local budgets={
  Performance={film=8,lights=8,glints=4,hz=10},
  Balanced={film=13,lights=12,glints=6,hz=15},
@@ -21,23 +27,7 @@ local function roadHit(hit)
  if part:IsA('Terrain') then return true end
  return part:IsA('BasePart') and part.Transparency<0.4 and math.min(part.Size.X,part.Size.Z)>=4
 end
-local function lampFrame(lamp)
- local parent=lamp.Parent
- if parent:IsA('Attachment') then return parent.WorldPosition,parent.WorldCFrame,parent.Parent end
- if not parent:IsA('BasePart') then return end
- local cf=parent.CFrame
- if lamp:IsA('PointLight') then return cf.Position,cf,parent end
- local n=faces[lamp.Face.Name]
- if not n then return end
- local size=parent.Size
- return cf:PointToWorldSpace(Vector3.new(n.X*size.X,n.Y*size.Y,n.Z*size.Z)*0.5),cf,parent
-end
-local function visibleDirection(lamp,frame,toRoad)
- if lamp:IsA('PointLight') then return 1 end
- local axis=frame:VectorToWorldSpace(faces[lamp.Face.Name] or faces.Front)
- local limit=math.cos(math.rad(lamp.Angle)*0.5)
- return smooth(limit,math.min(1,limit+0.16),axis:Dot(toRoad.Unit))
-end
+local lampFrame,visibleDirection=Lamp.frame,Lamp.weight
 local function createGlintTexture()
  local size=Vector2.new(64,128)
  local image=assert(game:GetService('AssetService'):CreateEditableImage({Size=size}))
@@ -124,18 +114,16 @@ local function render(patch,hit,direction,width,length,color,alpha)
  if alpha<0.015 or width<0.2 or length<0.4 then patch.surface.Enabled=false; return false end
  local size=Vector3.new(width,0.02,length)
  local pose=CFrame.fromMatrix(hit.Position+normal*0.026,right,normal,-tangent)
- if patch.part.Size~=size then patch.part.Size=size end
- if patch.part.CFrame~=pose then patch.part.CFrame=pose end
+ if patch.size~=size then patch.part.Size=size; patch.size=size end
+ if patch.pose~=pose then patch.part.CFrame=pose; patch.pose=pose end
  if patch.label.ImageColor3~=color then patch.label.ImageColor3=color end
  local transparency=1-math.clamp(alpha,0,0.95)
- if patch.label.ImageTransparency~=transparency then patch.label.ImageTransparency=transparency end
+ if patch.opacity~=transparency then patch.label.ImageTransparency=transparency; patch.opacity=transparency end
  if not patch.surface.Enabled then patch.surface.Enabled=true end
  return true
 end
 function Cinematic.new(services,scene)
- local params=RaycastParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude; params.IgnoreWater=false
- local blockers=RaycastParams.new(); blockers.FilterType=Enum.RaycastFilterType.Exclude; blockers.IgnoreWater=false
- return setmetatable({s=services,scene=scene,params=params,blockers=blockers,film={},glints={},sources={},filmVisible=0,glintsVisible=0},Cinematic)
+ return setmetatable({s=services,scene=scene,params=query(),film={},glints={},sources={},filmVisible=0,glintsVisible=0},Cinematic)
 end
 function Cinematic:clear()
  for _,patch in pairs(self.film) do patch.part:Destroy() end
@@ -144,7 +132,7 @@ function Cinematic:clear()
  if self.filmImage then self.filmImage:Destroy(); self.filmImage=nil end
  self.filmContent=nil; self.filmAttempted=false; self.previousCenter=nil; self.previousLook=nil
  if self.glintImage then self.glintImage:Destroy(); self.glintImage=nil end
- self.glintContent=nil; self.textureAttempted=false
+ self.glintContent=nil; self.textureAttempted=false; self.ranked=nil; self.grid=nil; self.samples=nil
  self.clock=0; self.scanAt=0; self.filmAt=0; self.updateAt=0; self.character=nil; self.filterReady=false
  self.config=nil
 end
@@ -155,7 +143,8 @@ function Cinematic:configure(config)
  self.clock=self.clock or 0; self.scanAt=0; self.filmAt=0; self.updateAt=0
 end
 function Cinematic:scanLamps(center,radius,look)
- local ranked={}
+ local ranked=self.ranked or {}; self.ranked=ranked
+ local count=0
  for lamp in pairs(self.scene.lightIndex) do
   if lamp.Parent and lamp.Enabled and lamp.Brightness>0 and lamp.Range>2 then
    local pos=lampFrame(lamp)
@@ -163,34 +152,37 @@ function Cinematic:scanLamps(center,radius,look)
     local delta=pos-center; local distance=delta:Dot(delta)
     if distance<radius*radius and math.abs(delta.Y)<65 then
      local forward=look and delta:Dot(look) or 0
-     if forward>-10 then ranked[#ranked+1]={lamp=lamp,distance=distance-0.52*math.max(0,forward)^2} end
+     if forward>-10 then
+      count=count+1
+      local entry=ranked[count] or {}; ranked[count]=entry
+      entry.lamp=lamp; entry.pos=pos; entry.distance=distance-0.52*math.max(0,forward)^2
+     end
     end
    end
   end
  end
- table.sort(ranked,function(a,b) return a.distance<b.distance end)
- self.sources={}
+ for i=#ranked,count+1,-1 do ranked[i]=nil end
+ table.sort(ranked,nearer)
+ local limit=math.min(self.budget.lights,count)
+ for i=#self.sources,limit+1,-1 do self.sources[i]=nil end
  if #ranked==0 then return end
  local beneathCamera=self.s.Workspace:Raycast(center,Vector3.new(0,-42,0),self.params)
  local cameraFloor=beneathCamera and beneathCamera.Position.Y or center.Y-6
- for i=1,math.min(self.budget.lights,#ranked) do
+ for i=1,limit do
   local lamp=ranked[i].lamp
-  local position=lampFrame(lamp)
+  local position=ranked[i].pos
   local hit=self:sampleRoad(position.X,position.Z,position.Y,-0.15,42)
-  self.sources[i]={lamp=lamp,position=position,ground=hit and hit.Position.Y or cameraFloor,cameraFloor=cameraFloor}
+  local source=self.sources[i] or {}; self.sources[i]=source
+  source.lamp=lamp; source.position=position; source.ground=hit and hit.Position.Y or cameraFloor; source.cameraFloor=cameraFloor
  end
 end
 function Cinematic:sampleRoad(x,z,y,above,depth)
  local hit=self.s.Workspace:Raycast(Vector3.new(x,y+above,z),Vector3.new(0,-depth,0),self.params)
  if roadHit(hit) then return hit end
 end
-function Cinematic:sheltered(hit,ignore)
+function Cinematic:sheltered(hit,params)
  if not self.config.Shelter then return false end
- local params=self.params
- if ignore then
-  params=self.blockers
-  params.FilterDescendantsInstances=self.character and {self.scene.folder,self.character,ignore} or {self.scene.folder,ignore}
- end
+ params=params or self.params
  local roof=self.s.Workspace:Raycast(hit.Position+up*0.15,up*54,params)
  if not roof then return false end
  local obj=roof.Instance
@@ -200,18 +192,40 @@ function Cinematic:updateFilm(center,config)
  local spacing=math.max(7,config.Radius*0.21)
  local gridX=math.floor(center.X/spacing)
  local gridZ=math.floor(center.Z/spacing)
- local candidates={}
- for ix=gridX-4,gridX+4 do
-  for iz=gridZ-4,gridZ+4 do
-   local phase=ix*12.9898+iz*78.233
-   local x=(ix+0.5+math.sin(phase)*0.28)*spacing
-   local z=(iz+0.5+math.cos(phase*1.21)*0.28)*spacing
-   local dx,dz=x-center.X,z-center.Z
-   local distance=dx*dx+dz*dz
-   if distance<(config.Radius*0.9)^2 then candidates[#candidates+1]={x=x,z=z,distance=distance,phase=phase} end
+ -- The grid is world-anchored. Cache only its math, never previous hits or occluders.
+ if not self.grid or gridX~=self.gridX or gridZ~=self.gridZ or config.Radius~=self.gridRadius then
+  self.gridX=gridX; self.gridZ=gridZ; self.gridRadius=config.Radius
+  self.grid=self.grid or {}
+  local index=0
+  for ix=gridX-4,gridX+4 do
+   for iz=gridZ-4,gridZ+4 do
+    index=index+1
+    local sample=self.grid[index] or {}; self.grid[index]=sample
+    local phase=ix*12.9898+iz*78.233
+    local sin,cos=math.sin(phase),math.cos(phase)
+    sample.x=(ix+0.5+sin*0.28)*spacing
+    sample.z=(iz+0.5+math.cos(phase*1.21)*0.28)*spacing
+    sample.opacity=0.29+0.11*sin; sample.width=0.65+0.22*cos; sample.length=1.05+0.25*math.sin(phase*3)
+    sample.direction=Vector3.new(cos,0,sin)
+   end
   end
+  self.samples=nil
  end
- table.sort(candidates,function(a,b) return a.distance<b.distance end)
+ if not self.samples or self.sampleX~=center.X or self.sampleZ~=center.Z then
+  local sorted=self.samples or {}
+  local count=0
+  for _,sample in ipairs(self.grid) do
+   local dx,dz=sample.x-center.X,sample.z-center.Z
+   local distance=dx*dx+dz*dz
+   if distance<(config.Radius*0.9)^2 then
+    count=count+1; sample.distance=distance; sorted[count]=sample
+   end
+  end
+  for i=#sorted,count+1,-1 do sorted[i]=nil end
+  table.sort(sorted,nearer)
+  self.samples=sorted; self.sampleX=center.X; self.sampleZ=center.Z
+ end
+ local candidates=self.samples
  local visible=0
  for i,sample in ipairs(candidates) do
   if i>self.budget.film*2 then break end
@@ -224,9 +238,8 @@ function Cinematic:updateFilm(center,config)
     if ok then self.filmImage=image; self.filmContent=content end
    end
    if not patch then patch=makePatch(self.scene.folder,'VES_WetRoad',self.filmContent); self.film[visible+1]=patch end
-   local phase=sample.phase
-   local opacity=config.Wetness*(0.29+0.11*math.sin(phase))*(1-smooth(config.Radius*0.52,config.Radius,math.sqrt(sample.distance)))
-   if render(patch,hit,Vector3.new(math.cos(phase),0,math.sin(phase)),config.PuddleSize*(0.65+0.22*math.cos(phase)),config.PuddleSize*(1.05+0.25*math.sin(phase*3)),Color3.fromRGB(18,30,49),opacity) then
+   local opacity=config.Wetness*sample.opacity*(1-smooth(config.Radius*0.52,config.Radius,math.sqrt(sample.distance)))
+   if render(patch,hit,sample.direction,config.PuddleSize*sample.width,config.PuddleSize*sample.length,filmTint,opacity) then
     visible=visible+1
     if visible>=self.budget.film then break end
    end
@@ -271,9 +284,18 @@ function Cinematic:glint(source,center,config)
  local elevation=math.asin(math.clamp(view.Unit:Dot(normal),0,1))
  local alpha=config.GlintStrength*config.Wetness*cone*(1-smooth(0.46,1,distance/lamp.Range))
  alpha=alpha*(1-smooth(0.38,1.16,elevation))*(1-smooth(config.Radius*0.7,config.Radius,length))*math.clamp(lamp.Brightness*0.65,0,1.4)
- if alpha<0.015 or self:sheltered(hit,fixture) then return end
- self.blockers.FilterDescendantsInstances=fixture and {self.scene.folder,fixture} or {self.scene.folder}
- if self.s.Workspace:Raycast(position+delta.Unit*0.07,delta.Unit*(distance-0.15),self.blockers) then return end
+ if alpha<0.015 then return end
+ if not source.blockers or source.fixture~=fixture or source.character~=self.character then
+  source.blockers=source.blockers or query(); source.roof=source.roof or query()
+  source.fixture=fixture; source.character=self.character
+  local excluded={self.scene.folder}
+  if fixture then excluded[2]=fixture end
+  source.blockers.FilterDescendantsInstances=excluded
+  if self.character then excluded[#excluded+1]=self.character end
+  source.roof.FilterDescendantsInstances=excluded
+ end
+ if self:sheltered(hit,source.roof) then return end
+ if self.s.Workspace:Raycast(position+delta.Unit*0.07,delta.Unit*(distance-0.15),source.blockers) then return end
  local width=config.GlintWidth*math.clamp(0.65+lightHeight/30,0.65,1.45)
  local span=config.GlintLength*math.clamp(1.3-elevation,0.6,1.3)
  return hit,view,width,span,alpha

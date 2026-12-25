@@ -41,28 +41,29 @@ function Probe.open(gui,worldParent,onClose)
   part('Пол',0,-6,-20,Vector3.new(22,0.3,12),charcoal)
   part('Левая стенка',-11,0,-20,Vector3.new(0.3,12,12),charcoal)
   part('Правая стенка',11,0,-20,Vector3.new(0.3,12,12),charcoal)
-  local blocker=part('Заслонка',-2,0,-21,Vector3.new(4.5,4.5,4.5),Color3.fromRGB(62,64,66))
-  local mount=part('Лампа',-7,1,-15,Vector3.new(0.4,0.4,0.4),Color3.fromRGB(255,214,157))
+  -- Keep the blocker left of the sightline. Its projected centre lies to the right on the screen.
+  local blocker=part('Заслонка',-2.6,0,-20.3,Vector3.new(2.4,3.3,1.5),Color3.fromRGB(62,64,66))
+  local mount=part('Лампа',-7.5,1,-15,Vector3.new(0.4,0.4,0.4),Color3.fromRGB(255,214,157))
   mount.CastShadow=false
   local types={'PointLight','SpotLight','SurfaceLight'}
   local kind=1; local shifted=false
   local function makeLight(class,enabled,shadows)
    local light=Instance.new(class)
    light.Color=mount.Color; light.Brightness=2; light.Range=24
-   if class~='PointLight' then light.Face=Enum.NormalId.Front; light.Angle=120 end
+   if class~='PointLight' then light.Face=Enum.NormalId.Front; light.Angle=140 end
    light.Enabled=enabled; light.Shadows=shadows; light.Parent=mount
    return light
   end
   local lamp=makeLight(types[kind],true,true)
 
   panel.Name='ShadowProbeControls'
-  panel.Size=UDim2.new(0.9,0,0,148)
-  panel.Position=UDim2.new(0.05,0,1,-160)
+  panel.Size=UDim2.new(0.9,0,0,174)
+  panel.Position=UDim2.new(0.05,0,1,-184)
   panel.BackgroundColor3=Color3.fromRGB(25,30,42)
   panel.ZIndex=80
   panel.Parent=gui
   local box=Instance.new('TextBox')
-  box.Size=UDim2.new(1,-12,0,58)
+  box.Size=UDim2.new(1,-12,0,84)
   box.Position=UDim2.fromOffset(6,4)
   box.ClearTextOnFocus=false
   box.TextEditable=false
@@ -87,7 +88,8 @@ function Probe.open(gui,worldParent,onClose)
      return typeof(value)=='EnumItem' and value.Name or value
     end)
    end
-   box.Text=string.format('ShadowProbe 3 | place=%s | version=%s | style=%s | tech=%s | quality=%s/%s | priority=%s | global=%s | caster=%s | type=%s | position=%s | %s',
+   local hint=read(function() return lighting.LightingStyle.Name end)=='Soft' and 'Soft · возможна слабая тень' or 'Проверь тень на стене'
+   box.Text=hint..' · заслонка слева, её тень справа. Только нативный свет.\n'..string.format('ShadowProbe 4 | place=%s | version=%s | style=%s | tech=%s | quality=%s/%s | priority=%s | global=%s | caster=%s | type=%s | position=%s | %s',
     tostring(game.PlaceId),tostring(game.PlaceVersion),read(function() return lighting.LightingStyle.Name end),
     read(function() return lighting.Technology.Name end),quality('SavedQualityLevel'),quality('GraphicsQualityLevel'),
     read(function() return lighting.PrioritizeLightingQuality end),tostring(lighting.GlobalShadows),tostring(blocker.CastShadow),
@@ -98,7 +100,7 @@ function Probe.open(gui,worldParent,onClose)
    b.Text=title
    b.TextSize=14
    b.Size=UDim2.new(1/3,-8,0,32)
-   b.Position=UDim2.new(((i-1)%3)/3,4,0,67+math.floor((i-1)/3)*38)
+   b.Position=UDim2.new(((i-1)%3)/3,4,0,93+math.floor((i-1)/3)*38)
    b.ZIndex=81
    b.Parent=panel
    b.Activated:Connect(function() action(b) end)
@@ -121,8 +123,15 @@ function Probe.open(gui,worldParent,onClose)
   end)
   button(4,'Заслонка · A',function(b)
    shifted=not shifted
-   blocker.CFrame=origin*CFrame.new(shifted and 0.5 or -2,0,-21)
+   blocker.CFrame=origin*CFrame.new(shifted and -1.2 or -2.6,0,-20.3)
    b.Text=shifted and 'Заслонка · B' or 'Заслонка · A'; report()
+  end)
+  local high=false
+  button(5,'Высота лампы · 1',function(b)
+   high=not high
+   mount.CFrame=origin*CFrame.new(-7.5,high and -2 or 1,-15)
+   b.Text=high and 'Высота лампы · 2' or 'Высота лампы · 1'
+   report()
   end)
   button(6,'Закрыть тест',close)
   report()

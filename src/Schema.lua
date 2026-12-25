@@ -13,7 +13,7 @@ local function b(g,k,l,d,note) return field(g,k,l,'boolean',d,nil,nil,nil,note) 
 local function c(g,k,l,d) return field(g,k,l,'color',d) end
 local function t(g,k,l,d) return field(g,k,l,'string',d or '') end
 local function e(g,k,l,d,options) local f=field(g,k,l,'enum',d); f.options=options end
-local g=group('lighting','Глобальное освещение','Солнце и луна связаны со временем и широтой. LightingStyle и PrioritizeLightingQuality задаются в Studio → Lighting, не из LocalScript.')
+local g=group('lighting','Глобальное освещение','Солнце и луна связаны со временем и широтой. Режим Realistic можно запросить в разделе «Тени». Доступность зависит от клиента.')
 b(g,'Enabled','Управлять освещением',true)
 n(g,'ClockTime','Время суток (часы)',6,0,23.983333,1/60)
 b(g,'LockTime','Фиксировать время',false,'Явно удерживает только ClockTime. Может конфликтовать с игровым циклом суток.')
@@ -38,6 +38,9 @@ g=group('lightGlobal','Общие множители света','Применя
 n(g,'Brightness','Общая интенсивность',1,0,3); n(g,'Range','Общий радиус',1,0.1,2)
 g=group('shadows','Тени','Качество и расстояние теней определяет движок. CastShadow требует обработки объектов; включай категории при необходимости.')
 b(g,'Enabled','Управлять глобальными тенями',true); b(g,'GlobalShadows','Солнечные тени',true)
+b(g,'RequestRealistic','Запрашивать Realistic для теней ламп',false,'Меняет стиль всей сцены, если клиент разрешает. Режим игры вернётся при отключении.')
+b(g,'Projected','Проекции от ламп в режиме Soft',false,'Локальная имитация на плоских поверхностях. Работает отдельно от нативных теней.')
+n(g,'ProjectionStrength','Плотность проекций',0.42,0,0.85)
 n(g,'ShadowSoftness','Мягкость',0.4,0,1)
 b(g,'Artificial','Включать тени всех искусственных источников',false)
 b(g,'Characters','Включать CastShadow персонажей',false); b(g,'Environment','Включать CastShadow окружения',false)

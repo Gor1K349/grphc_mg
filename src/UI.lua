@@ -188,6 +188,7 @@ function UI:row(group,f)
   button=self:button(card,value and 'ВКЛ' or 'ВЫКЛ',function()
    local nextValue=not self.app.current[group][f.key]
    if set(nextValue) then
+    if group=='shadows' and (f.key=='RequestRealistic' or f.key=='Projected') then self:show('shadows'); return end
     button.Text=nextValue and 'ВКЛ' or 'ВЫКЛ'
     button.TextColor3=nextValue and colors.accent or colors.muted
    end
@@ -363,7 +364,7 @@ function UI:show(tab)
   end end
  elseif tab=='home' then
   if Presets.featured then
-   self:text('JJS   /   Classic     1.2',22)
+   self:text('JJS   /   Classic     1.2.1',22)
    self:text('Выбери свет для города. '..self.app.current.settings.Hotkey..' скрывает окно. Для сравнения с игрой нажми Original.')
    if self.app.legacySession then
     self:button(self.body,'Вернуть настройки из Classic 1.1.10',function()
@@ -399,6 +400,18 @@ function UI:show(tab)
  elseif tab=='sky' then self:skyLibrary()
  elseif Schema.groups[tab] then
   if tab=='shadows' then
+   self:button(self.body,'Включить тени ламп · Realistic',function()
+    local message=self.app:requestLampShadows()
+    self:show('shadows'); self:status(message)
+   end,true)
+   self:button(self.body,'Вернуть стиль освещения игры',function()
+    self.app:edit('shadows','RequestRealistic',false,true); self:show('shadows')
+   end,true)
+   self:button(self.body,self.app.current.shadows.Projected and 'Отключить проекции Soft' or 'Включить проекции Soft',function()
+    self.app:edit('shadows','Projected',not self.app.current.shadows.Projected,true)
+    self:show('shadows')
+   end,true)
+   self.styleLabel=self:text('')
    self.shadowLabel=self:text('')
    self:updateShadowReadout()
    self:button(self.body,'Применить весь пресет · HDR Contrast',function()
@@ -510,7 +523,8 @@ function UI:createDrops()
 end
 function UI:updateVignette(post,active)
  local layer=self.vignette
- layer.Visible=active and post.Vignette and post.VignetteIntensity>0
+ local visible=active and post.Vignette and post.VignetteIntensity>0
+ if layer.Visible~=visible then layer.Visible=visible end
  if not layer.Visible then return end
  if not self.vignetteRows then
   self.vignetteRows={}
@@ -571,6 +585,10 @@ function UI:updateFlare(dt,post,active)
  layer.Visible=self.flareAlpha>0.015
  if not layer.Visible then return end
  local axis=math.min(viewport.X,viewport.Y)
+ local resize=self.flareAxis~=axis; self.flareAxis=axis
+ local move=self.flareX~=x or self.flareY~=y; self.flareX=x; self.flareY=y
+ local fade=self.flareOpacity~=self.flareAlpha; self.flareOpacity=self.flareAlpha
+ if not resize and not move and not fade then return end
  for i,spot in ipairs(flareSpots) do
   local f=self.flareSpots[i]
   if not f then
@@ -578,9 +596,9 @@ function UI:updateFlare(dt,post,active)
    make('UICorner',{CornerRadius=UDim.new(0.5,0)},f); self.flareSpots[i]=f
   end
   local size=axis*spot[2]
-  f.Size=UDim2.fromOffset(size,size)
-  f.Position=UDim2.fromScale(x+(0.5-x)*spot[1],y+(0.5-y)*spot[1])
-  f.BackgroundTransparency=1-self.flareAlpha*spot[3]
+  if resize then f.Size=UDim2.fromOffset(size,size) end
+  if move then f.Position=UDim2.fromScale(x+(0.5-x)*spot[1],y+(0.5-y)*spot[1]) end
+  if fade then f.BackgroundTransparency=1-self.flareAlpha*spot[3] end
  end
 end
 local screenPalettes={
@@ -625,6 +643,15 @@ function UI:updateShadowReadout()
  local app=self.app
  local lighting=app.services.Lighting
  local ambient,outdoor=lighting.Ambient,lighting.OutdoorAmbient
+ if self.styleLabel and self.styleLabel.Parent then
+  local style=app.scene:styleName()
+  local text='LightingStyle · '..style
+  if app.scene.styleRequested and style~='Realistic' then text=text..' · Realistic не применён' end
+  if style=='Soft' then
+   text=text..(app.current.shadows.Projected and ' · проекций '..app.projection.visible or ' · доступны проекции')
+  end
+  if self.styleLabel.Text~=text then self.styleLabel.Text=text end
+ end
  local effect=app.scene.nodes.shadowContrast
  local function rgb(c)
   return string.format('%d/%d/%d',math.floor(c.R*255+0.5),math.floor(c.G*255+0.5),math.floor(c.B*255+0.5))
@@ -655,15 +682,15 @@ function UI:updateRayReadout()
 end
 function UI:step(dt)
  if self.releaseCanvas then self.releaseCanvas=false; self.body.CanvasSize=UDim2.new() end
- if self.shadowLabel and self.shadowLabel.Parent then
+ if self.window.Visible and self.shadowLabel and self.shadowLabel.Parent then
   self.shadowReadoutClock=(self.shadowReadoutClock or 0)+dt
   if self.shadowReadoutClock>=0.16 then self.shadowReadoutClock=0; self:updateShadowReadout() end
  end
- if self.rayLabel and self.rayLabel.Parent then
+ if self.window.Visible and self.rayLabel and self.rayLabel.Parent then
   self.rayReadoutClock=(self.rayReadoutClock or 0)+dt
   if self.rayReadoutClock>=0.20 then self.rayReadoutClock=0; self:updateRayReadout() end
  end
- if self.skyStatus and self.skyStatus.Parent then
+ if self.window.Visible and self.skyStatus and self.skyStatus.Parent then
   local job=self.app.scene.skySelection
   local status=''
   if job and job.state=='loading' then status='Проверяется загрузка всех граней…'
@@ -680,7 +707,11 @@ function UI:step(dt)
  local dynamic=self.app.timeline.frame
  local post=dynamic and dynamic.post or c.post
  local postActive=active and self.app.scene.postManaged
- self:updateVignette(post,postActive); self:updateFlare(dt,post,postActive)
+ if self.lastPost~=post or self.lastActive~=postActive then
+  self:updateVignette(post,postActive)
+  self.lastPost=post; self.lastActive=postActive
+ end
+ if postActive and post.LensFlare or self.flareCamera or self.flare.Visible then self:updateFlare(dt,post,postActive) end
  if self.screenCount or (postActive and post.ScreenParticles~='Off') then self:updateScreenParticles(post,postActive) end
  self.grainClock=(self.grainClock or 0)+dt
  if self.grainClock>=0.12 then

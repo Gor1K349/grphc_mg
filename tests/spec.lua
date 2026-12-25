@@ -317,7 +317,7 @@ check(not testLamp.Shadows and testLamp.Enabled and MOCK.lighting.GlobalShadows=
 control(ui.gui,'Лампа · ВКЛ').Activated:Fire()
 check(not testLamp.Enabled,'lamp brightness control comparison')
 local field=ui.gui:FindFirstChild('ShadowProbeControls'):FindFirstChildOfClass('TextBox')
-check(field.Text:find('ShadowProbe 3',1,true) and field.Text:find('priority=',1,true),'report identifies fixture and lighting priority')
+check(field.Text:find('ShadowProbe 4',1,true) and field.Text:find('priority=',1,true),'report identifies fixture and lighting priority')
 check(field.Text:find('light:on/shadow:on > light:on/shadow:off > light:off/shadow:off',1,true),'report records A/B history')
 control(ui.gui,'Тип · PointLight').Activated:Fire()
 local spot=probe:FindFirstChild('Лампа'):FindFirstChildOfClass('SpotLight')
@@ -326,6 +326,10 @@ control(ui.gui,'Тип · SpotLight').Activated:Fire()
 check(probe:FindFirstChild('Лампа'):FindFirstChildOfClass('SurfaceLight'),'surface light is directly testable')
 control(ui.gui,'Заслонка · A').Activated:Fire()
 check(field.Text:find('position=B',1,true),'probe reports blocker movement')
+local mount=probe:FindFirstChild('Лампа')
+local beforeMove=mount._props.CFrame.Position
+control(ui.gui,'Высота лампы · 1').Activated:Fire()
+check(mount._props.CFrame.Position.Y<beforeMove.Y,'independent light height control')
 control(ui.gui,'Закрыть тест').Activated:Fire()
 check(not probe.Parent and ui.window.Visible and not ui.closeProbe,'closing cleans fixture and restores UI')
 app5:edit('fog','Enabled',true)
@@ -373,11 +377,11 @@ app6:quit()
 print('PASS weather geometry, sky loading and screen effects; '..checks..' total assertions')
 
 local current=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Current.luau'))()
-check(current.config.path=='VXNQR_VisualStudio_Current_JJS_120.json','Current uses an isolated test save')
+check(current.config.path=='VXNQR_VisualStudio_Current_JJS_121.json','Current uses an isolated test save')
 current:art('Melancholic Blue')
 check(current.current.lighting.ClockTime==15.78 and current.current.fog.Enabled,'Current applies the modified Melancholic Blue')
 local classic=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
-check(current.dead and classic.config.path=='VXNQR_VisualStudio_Classic_JJS_120.json','loading Classic replaces Current and uses separate saves')
+check(current.dead and classic.config.path=='VXNQR_VisualStudio_Classic_JJS_121.json','loading Classic replaces Current and uses separate saves')
 classic:art('Melancholic Blue')
 check(classic.current.lighting.ClockTime==16.9 and not classic.current.fog.Enabled,'Classic applies the original Melancholic Blue')
 classic:quit()
@@ -385,7 +389,7 @@ print('PASS standalone editions and isolated saves; '..checks..' total assertion
 
 local saves=0
 writefile=function(path)
- check(path=='VXNQR_VisualStudio_Classic_JJS_120.json','Classic autosave path')
+ check(path=='VXNQR_VisualStudio_Classic_JJS_121.json','Classic autosave path')
  saves=saves+1
 end
 local autosave=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
@@ -560,7 +564,7 @@ local roadCamera=Instance.new('Camera'); roadCamera.Position=Vector3.new(0,7,0);
 services.Workspace.CurrentCamera=roadCamera
 local covered=false
 services.Workspace.Raycast=function(_,origin,direction,params)
- if params==wet.blockers then return covered and {Instance=mount} or nil end
+ if wet.sources[1] and params==wet.sources[1].blockers then return covered and {Instance=mount} or nil end
  if direction.Y<0 and origin.Y>=0 and origin.Y+direction.Y<=0 then
   return {Position=Vector3.new(origin.X,0,origin.Z),Normal=Vector3.new(0,1,0),Material=road.Material,Instance=road}
  end
@@ -721,7 +725,148 @@ do
  a:edit('sky','SkyboxFt','125')
  check(a.current.sky.Horizon=='Off' and not a.scene.horizon,'manual textures take priority')
  a:quit()
- check(savedPath=='VXNQR_VisualStudio_Classic_JJS_120.json','never write the old session')
+ check(savedPath=='VXNQR_VisualStudio_Classic_JJS_121.json','never write the old session')
  readfile=nil; writefile=nil
 end
 print('PASS city looks, sky seams, memory fallback, exposure, ripples, camera and saves; '..checks..' total assertions')
+
+do
+ local old=lighting.LightingStyle
+ lighting.LightingStyle=Enum.LightingStyle.Soft
+ local a=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
+ check(a.scene:styleName()=='Soft' and not a.current.shadows.Projected,'unchanged by default')
+ a.ui:show('shadows')
+ control(a.ui.body,'Включить тени ламп · Realistic').Activated:Fire()
+ check(a.scene:styleName()=='Realistic' and a.current.shadows.Artificial and a.current.shadows.Characters,'one click native mode')
+ a:art('Tokyo Clear')
+ check(a.current.shadows.RequestRealistic and a.scene:styleName()=='Realistic','native request carried across art presets')
+ a:disable()
+ check(lighting.LightingStyle==Enum.LightingStyle.Soft,'Original restores game style')
+ a:activate()
+ check(a.scene:styleName()=='Realistic','Enhanced explicitly resumes selected lighting')
+ a.ui:show('shadows')
+ control(a.ui.body,'Вернуть стиль освещения игры').Activated:Fire()
+ check(a.scene:styleName()=='Soft' and not a.current.shadows.RequestRealistic,'explicit return to game style')
+ for _,mode in ipairs({'ignore','error'}) do
+  lighting.RefuseStyle=mode; lighting.attempts=0
+  a:requestLampShadows()
+  a:edit('shadows','Depth',0.44)
+  for _=1,20 do services.RunService.Heartbeat:Fire(0.1) end
+  check(a.scene:styleName()=='Soft' and lighting.attempts==1 and a.scene.styleError and next(a.faults)==nil,'one rejected request '..mode)
+  a:edit('shadows','RequestRealistic',false)
+  lighting.RefuseStyle=nil
+ end
+ a:requestLampShadows(); lighting.LightingStyle=Enum.LightingStyle.Soft
+ a:edit('shadows','Depth',0.51)
+ check(a.scene:styleName()=='Soft','yield to newer game style')
+ a.ui:show('shadows')
+ control(a.ui.body,'Включить проекции Soft').Activated:Fire()
+ check(a.current.shadows.Projected and a.current.shadows.GlobalShadows,'optional projection switch')
+ a:quit()
+ check(lighting.LightingStyle==Enum.LightingStyle.Soft,'shutdown after game change')
+ lighting.LightingStyle=old
+end
+do
+ local ws=services.Workspace
+ local query,ray,style,global=ws.GetPartBoundsInRadius,ws.Raycast,lighting.LightingStyle,lighting.GlobalShadows
+ local Projection=testRequire('Projection')
+ local function block(pos,size)
+  local p=Instance.new('Part'); p.Shape=Enum.PartType.Block; p.Anchored=true
+  p.CastShadow=true; p.Position=pos; p.Size=size; p.Parent=ws
+  return p
+ end
+ local mount=block(Vector3.new(-5,0,0),Vector3.new(0.3,0.3,0.3))
+ local l=Instance.new('PointLight'); l.Parent=mount; l.Range=28; l.Brightness=2; l.Shadows=true
+ local caster=block(Vector3.new(-1,0,-5),Vector3.new(2,3,1))
+ local wall=block(Vector3.new(0,0,-10.5),Vector3.new(20,15,1))
+ local f=Instance.new('Folder'); f.Parent=ws
+ local c=Schema.clone(Presets.startup.config); c.shadows.Projected=true
+ local scene={folder=f,lightIndex={[l]=true},config=c,styleName=function() return lighting.LightingStyle.Name end}
+ local effect=Projection.new(services,scene,{lights={}})
+ local blocked=false
+ ws.GetPartBoundsInRadius=function(_,pos,r,params)
+  assert(params.MaxParts==48 and r<=20)
+  return {caster}
+ end
+ ws.Raycast=function(_,from,dir,params)
+  if blocked then return {Instance=wall,Position=from+dir.Unit,Normal=Vector3.new(0,0,1)} end
+  return {Instance=wall,Position=from+dir*(-10/dir.Z),Normal=Vector3.new(0,0,1)}
+ end
+ lighting.LightingStyle=Enum.LightingStyle.Soft; lighting.GlobalShadows=true
+ effect:step(0.1)
+ local slot=effect.pool[1]
+ check(effect.visible==1 and slot.used>0 and slot.used<=64 and not slot.gui.AlwaysOnTop,'world-space silhouette on wall')
+ local center=slot.part._props.CFrame.Position
+ check(center.X>0 and center.Z>-10 and not slot.part.CanQuery and not slot.part.CastShadow,'projection beyond caster, offset toward lamp')
+ caster.Position=Vector3.new(-0.5,0,-5)
+ effect:step(0.05)
+ check(slot.part._props.CFrame.Position.X>center.X,'shadow follows caster motion')
+ wall.Size=Vector3.new(7,10,1); effect:step(0.05)
+ check(slot.part._props.CFrame.Position.X+slot.part.Size.X/2<=3.501,'clip to receiver')
+ blocked=true; effect:step(0.05)
+ check(effect.visible==0 and not slot.gui.Enabled,'intervening wall blocks the lamp')
+ blocked=false; l.Enabled=false; effect:step(0.05)
+ check(effect.visible==0,'no shadow from disabled lamp')
+ l.Enabled=true; wall.Size=Vector3.new(20,15,1); effect:step(0.05)
+ check(effect.visible==1 and effect.pool[1]==slot,'reuses shadow surface')
+ lighting.LightingStyle=Enum.LightingStyle.Realistic; effect:step(0.05)
+ check(effect.visible==0 and slot.part.Destroyed,'avoid double shadows in native Realistic')
+ lighting.LightingStyle=Enum.LightingStyle.Soft
+ local char=services.Players.LocalPlayer.Character
+ local anchor=block(Vector3.new(-1,0,-5),Vector3.new(1,1,1))
+ anchor.Name='HumanoidRootPart'; anchor.Parent=char; anchor.Transparency=1
+ caster.Parent=char; caster.Anchored=false
+ c.shadows.Environment=false
+ effect:step(0.45)
+ check(effect.visible==1 and effect.sources[1].rig==char,'project visible limbs without the invisible character root')
+ caster.Transparency=1; effect:step(0.05)
+ check(effect.visible==0,'no silhouette for invisible geometry')
+ anchor:Destroy(); caster.Parent=ws; caster.Anchored=true; caster.Transparency=0
+ c.shadows.Environment=true
+ local spot=Instance.new('SpotLight'); spot.Parent=mount; spot.Face=Enum.NormalId.Back
+ spot.Range=28; spot.Brightness=2; spot.Shadows=true; spot.Angle=140
+ scene.lightIndex={[spot]=true}; effect:step(0.5)
+ check(effect.visible==0,'outside cone rejected')
+ spot.Face=Enum.NormalId.Front; effect:step(0.5)
+ check(effect.visible==1,'spotlight directed toward wall')
+ effect:clear(); f:Destroy(); wall:Destroy(); caster:Destroy(); mount:Destroy()
+ ws.GetPartBoundsInRadius=query; ws.Raycast=ray; lighting.LightingStyle=style; lighting.GlobalShadows=global
+end
+do
+ local scene=Scene.new(services)
+ local emission=testRequire('Emission').new(services,scene)
+ local c=Schema.defaults(); c.emissive.Enabled=true
+ emission:configure(c)
+ local all={}
+ for i=1,720 do
+  local p=Instance.new('Part'); p.Position=Vector3.new(0,0,2); p.Parent=services.Workspace; all[i]=p
+ end
+ local list=emission.candidates
+ for i=1,720,2 do all[i]:Destroy() end
+ for i=1,720,2 do assert(not emission.index[all[i]] and not emission.urgentIndex[all[i]]) end
+ local neon=all[4]; neon.Material=Enum.Material.Neon
+ for _=1,10 do emission:step(0.2) end
+ check(emission.candidates==list and #emission.pool>0,'dense ring retained after streamed removal')
+ for i,part in ipairs(list) do assert(emission.index[part]==i) end
+ local changes=0
+ local light=emission.pool[1].light
+ local connection=light:GetPropertyChangedSignal('Brightness'):Connect(function() changes=changes+1 end)
+ for _=1,10 do emission:step(0.2) end
+ check(changes==0,'stable emitters do not rewrite brightness')
+ connection:Disconnect()
+ for i=2,720,2 do all[i]:Destroy() end
+ emission:step(0.2)
+ check(not emission.index[neon] and not emission.pending[neon],'removed lamp source released')
+ emission:destroy(); scene:destroy()
+end
+do
+ local json=services.HttpService:JSONEncode({version=1,last=Presets.find('Silver Rain').config})
+ readfile=function(path) assert(path=='VXNQR_VisualStudio_Classic_JJS_120.json'); return json end
+ local target
+ writefile=function(path) target=path end
+ local a=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
+ check(a.current.sky.Horizon=='Slate' and a.current.cinematic.Ripples,'1.2 session imported')
+ a:quit(); check(target=='VXNQR_VisualStudio_Classic_JJS_121.json','preserve 1.2 file on disk')
+ readfile=nil; writefile=nil
+end
+print('PASS lamp style, denied writes, projection, occlusion, streaming, stable lighting and migration; '..checks..' total assertions')

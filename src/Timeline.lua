@@ -14,7 +14,7 @@ function Timeline:configure(c,category)
  local v=c.timeline
  if (not self.config or (v.Enabled and not self.config.timeline.Enabled) or (category=='timeline' and v.StartTime~=self.config.timeline.StartTime)) then self.clock=v.StartTime end
  if not self.config or (c.dynamics.Enabled and not self.config.dynamics.Enabled) or (category=='dynamics' and (c.dynamics.From~=self.config.dynamics.From or c.dynamics.To~=self.config.dynamics.To)) then self.blendElapsed=0 end
- if category=='dynamics' then self.frame=nil end
+ if category=='dynamics' or not c.dynamics.Enabled then self.frame=nil end
  self.config=Schema.clone(c)
 end
 local phases={{6,8,'DawnMinutes'},{8,18,'DayMinutes'},{18,20,'DuskMinutes'},{20,30,'NightMinutes'}}

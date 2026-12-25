@@ -69,6 +69,10 @@ function Spatial:apply(config)
   local e=cell.e; local layer=(i-1)%f.Layers; local intensity=layer==0 and 1 or f.UpperIntensity
   local size=f.CloudSize*(1+f.FarGrowth*(i-0.5)/count)
   cell.cloudSize=size
+  local grid=math.max(8,f.CloudSize*0.6)
+  local a=i*2.3999632297; local radius=math.sqrt((i-0.5)/count)*f.Radius
+  local jitter=(random(i+f.Seed)-0.5)*f.Patchiness*grid*2
+  cell.dx=math.cos(a)*radius+jitter; cell.dz=math.sin(a)*radius-jitter
   local texture=assetOr(f.Texture,mistTexture)
   if e.Texture~=texture then e:Clear(); e.Texture=texture end
   e.Lifetime=NumberRange.new(f.Softness*2); e.Color=ColorSequence.new(Scene.rgb(f.Color)); e.Transparency=fogAlpha(f.Density*intensity*0.52); cell.opacity=nil
@@ -172,10 +176,8 @@ function Spatial:step(dt)
  local surfaceRay=Vector3.new(0,-(f.ScanAbove+f.SurfaceHeightLimit+25),0)
  for _=1,math.min(f.CellsPerUpdate,count) do
   self.cursor=self.cursor%count+1; local i=self.cursor; local cell=self.fog[i]
-  local a=i*2.3999632297; local radius=math.sqrt((i-0.5)/count)*f.Radius
-  local jitter=(random(i+f.Seed)-0.5)*f.Patchiness*grid*2
-  local x=gridX+math.cos(a)*radius+jitter
-  local z=gridZ+math.sin(a)*radius-jitter
+  local x=gridX+cell.dx
+  local z=gridZ+cell.dz
   local hit=self.s.Workspace:Raycast(Vector3.new(x,center.Y+f.ScanAbove,z),surfaceRay,params)
   local valid=false; local position
   if hit and hit.Normal.Y>0.65 and hit.Material~=Enum.Material.Water then

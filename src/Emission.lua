@@ -53,20 +53,41 @@ local function lightPosition(entry,cameraPosition,faces)
  return cf:PointToWorldSpace(offset)
 end
 function Emission.new(s,scene)
- local self=setmetatable({s=s,scene=scene,index={},pool={},candidates={},urgent={},connections={},faces=setmetatable({},{__mode='k'}),acc=0,cursor=1,lights={},errors={}},Emission)
+ local self=setmetatable({s=s,scene=scene,index={},pool={},candidates={},urgent={},urgentIndex={},pending={},available={},selected={},occupied={},connections={},faces=setmetatable({},{__mode='k'}),acc=0,cursor=1,lights={},errors={}},Emission)
  local function add(o)
-  if o==s.Workspace.Terrain then return end
+  if self.index[o] or o==s.Workspace.Terrain then return end
   if owned(o,scene.folder) then return end
-  if o:IsA('BasePart') or o:IsA('ParticleEmitter') or o:IsA('Beam') or o:IsA('Trail') then self.index[o]=true; self.candidates[#self.candidates+1]=o end
+  if o:IsA('BasePart') or o:IsA('ParticleEmitter') or o:IsA('Beam') or o:IsA('Trail') then self.candidates[#self.candidates+1]=o; self.index[o]=#self.candidates end
  end
  for o in pairs(scene.emissiveIndex) do add(o) end
- self.connections[1]=s.Workspace.DescendantAdded:Connect(function(o) add(o); if self.index[o] then self.urgent[#self.urgent+1]=o end end)
- self.connections[2]=s.Workspace.DescendantRemoving:Connect(function(o) self.index[o]=nil; self.faces[o]=nil end)
+ -- Dense swap removal keeps the rolling scan bounded even on destructible maps.
+ local function remove(list,index,o)
+  local at=index[o]; if not at then return end
+  local last=list[#list]
+  list[at]=last; index[last]=at
+  list[#list]=nil; index[o]=nil
+ end
+ self.connections[1]=s.Workspace.DescendantAdded:Connect(function(o)
+  add(o)
+  if self.index[o] and not self.urgentIndex[o] then
+   self.urgent[#self.urgent+1]=o; self.urgentIndex[o]=#self.urgent
+  end
+ end)
+ self.connections[2]=s.Workspace.DescendantRemoving:Connect(function(o)
+  remove(self.candidates,self.index,o); remove(self.urgent,self.urgentIndex,o)
+  self.faces[o]=nil; self.pending[o]=nil
+ end)
  return self
 end
-function Emission:configure(c) self.config=c.emissive; self.acc=1 end
+function Emission:configure(c)
+ self.config=c.emissive; self.acc=1
+ self.requestShadows=c.shadows.Enabled and c.shadows.Artificial and (c.shadows.RequestRealistic or c.shadows.Projected)
+end
+local clear=table.clear or function(t) for k in pairs(t) do t[k]=nil end end
+local function nearer(a,b) return a.distance<b.distance end
 function Emission:clear()
  for _,entry in ipairs(self.pool) do entry.part:Destroy() end
+ clear(self.available); clear(self.selected); clear(self.occupied)
  self.pool={}; self.lights={}; self.pending={}; self.faces=setmetatable({},{__mode='k'})
 end
 function Emission:step(dt)
@@ -75,29 +96,38 @@ function Emission:step(dt)
  self.acc=self.acc+dt; if self.acc<1/v.UpdateHz then return end; self.acc=0
  local camera=self.s.Workspace.CurrentCamera; if not camera then return end
  local center=camera.CFrame.Position
- self.pending=self.pending or {}
+ local available,selected,occupied=self.available,self.selected,self.occupied
+ clear(available); clear(selected); clear(occupied)
+ local radius2=v.Radius*v.Radius
+ self.pass=(self.pass or 0)+1
  local function inspect(o)
-  if self.index[o] and o.Parent then
-   local pos=emitting(o,v) and sourcePosition(o) or nil
-   if pos and (pos-center).Magnitude<=v.Radius then self.pending[o]={source=o,pos=pos,color=colour(o),distance=(pos-center).Magnitude} else self.pending[o]=nil end
-  else self.pending[o]=nil end
+  local entry=self.pending[o]
+  if entry and entry.pass==self.pass then return end
+  if self.index[o] and o.Parent and emitting(o,v) then
+   local pos=sourcePosition(o)
+   if pos then
+    local delta=pos-center; local d2=delta:Dot(delta)
+    if d2<=radius2 then
+     if not entry then entry={source=o}; self.pending[o]=entry end
+     entry.pos=pos; entry.distance=d2; entry.pass=self.pass
+     available[#available+1]=entry
+     return
+    end
+   end
+  end
+  self.pending[o]=nil
  end
- -- New ability VFX take priority over the background map scan.
- for _=1,math.min(80,#self.urgent) do inspect(table.remove(self.urgent)) end
- for _=1,math.min(350,#self.candidates) do
-  if self.cursor>#self.candidates then break end
+ for _=1,math.min(80,#self.urgent) do
+  local o=table.remove(self.urgent); self.urgentIndex[o]=nil; inspect(o)
+ end
+ local count=#self.candidates
+ for _=1,math.min(350,count) do
+  if self.cursor>count then self.cursor=1 end
   inspect(self.candidates[self.cursor]); self.cursor=self.cursor+1
  end
- local available={}
- for o,entry in pairs(self.pending) do
-  if not self.index[o] or not o.Parent or not emitting(o,v) then self.pending[o]=nil
-  else
-   local p=sourcePosition(o); if p and (p-center).Magnitude<=v.Radius then entry.pos=p; entry.color=colour(o); entry.distance=(p-center).Magnitude; available[#available+1]=entry else self.pending[o]=nil end
-  end
- end
- table.sort(available,function(a,b) return a.distance<b.distance end)
- self.pending={}; for i=1,math.min(#available,v.MaxLights*8) do self.pending[available[i].source]=available[i] end
- local selected={}; local occupied={}
+ for o,entry in pairs(self.pending) do if entry.pass~=self.pass then inspect(o) end end
+ table.sort(available,nearer)
+ for i=v.MaxLights*8+1,#available do self.pending[available[i].source]=nil end
  for _,entry in ipairs(available) do
   -- Many emitters on the same ability share a lamp; avoid multiplying brightness.
   local p=entry.pos; local key=math.floor(p.X/5)..':'..math.floor(p.Y/5)..':'..math.floor(p.Z/5)
@@ -109,21 +139,25 @@ function Emission:step(dt)
   local l=Instance.new('PointLight'); l.Name='DecorativeEmission'; l:SetAttribute('VisualStudioOwned',true); l.Parent=p
   self.pool[#self.pool+1]={part=p,light=l}
  end
- local lights={}
+ local lights=self.lights; clear(lights)
  for i,entry in ipairs(selected) do
   local lamp=self.pool[i]
-  lamp.part.Position=lightPosition(entry,center,self.faces)
-  lamp.light.Color=entry.color; lamp.light.Brightness=v.Brightness; lamp.light.Range=v.Range
-  lamp.light.Shadows=v.Shadows and v.Brightness>0 and i<=v.MaxShadowLights
-  lamp.light.Enabled=v.Brightness>0
-  lights[i]=lamp.light
+  local pos=lightPosition(entry,center,self.faces)
+  local light=lamp.light
+  local color=colour(entry.source)
+  local enabled=v.Brightness>0
+  local shadow=(v.Shadows or self.requestShadows) and enabled and i<=v.MaxShadowLights
+  if lamp.part.Position~=pos then lamp.part.Position=pos end
+  if light.Color~=color then light.Color=color end
+  if lamp.brightness~=v.Brightness then light.Brightness=v.Brightness; lamp.brightness=v.Brightness end
+  if lamp.range~=v.Range then light.Range=v.Range; lamp.range=v.Range end
+  if light.Shadows~=shadow then light.Shadows=shadow end
+  if light.Enabled~=enabled then light.Enabled=enabled end
+  lights[i]=light
  end
- self.lights=lights
- -- Compact tombstones once a pass ends; no live world traversal.
- if self.cursor>#self.candidates then local list={}; for o in pairs(self.index) do list[#list+1]=o end; self.candidates=list; self.cursor=1 end
 end
 function Emission:destroy()
- self:clear(); for _,c in ipairs(self.connections) do c:Disconnect() end; self.connections={}; self.index={}; self.candidates={}; self.urgent={}; self.pending={}
+ self:clear(); for _,c in ipairs(self.connections) do c:Disconnect() end; self.connections={}; self.index={}; self.candidates={}; self.urgent={}; self.urgentIndex={}; self.pending={}
 end
 Emission.position=sourcePosition
 Emission.colour=colour

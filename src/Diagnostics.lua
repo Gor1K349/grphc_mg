@@ -8,7 +8,9 @@ function D.report(app)
  add('Текущее время игры',string.format('%.2f',L.ClockTime))
  local style=read(L,'LightingStyle'); local name=style and style.Name or 'недоступен для чтения'
  add('LightingStyle игры',name)
+ if scene.styleRequested then add('Запрос Realistic',name=='Realistic' and 'принят' or (scene.styleError or 'стиль изменён игрой')) end
  if name~='Realistic' then add('Тени ламп','Видимость силуэтов от ламп зависит от LightingStyle, PrioritizeLightingQuality и качества клиента. Проверка: Тени → Проверить тень лампы · A/B.') end
+ add('Проекции Soft',c.shadows.Projected and ('на экране '..app.projection.visible..' / 3') or 'выкл')
  add('GlobalShadows',read(L,'GlobalShadows')); add('Приоритет качества освещения',tostring(read(L,'PrioritizeLightingQuality')))
  local count,shadowed,casters=0,0,0
  for light in pairs(scene.lightIndex) do if light.Parent then count=count+1; if light.Enabled and light.Shadows then shadowed=shadowed+1 end end end

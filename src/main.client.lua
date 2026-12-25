@@ -7,6 +7,7 @@ local Spatial=require(script.Parent.Spatial)
 local Cinematic=require(script.Parent.Cinematic)
 local UI=require(script.Parent.UI)
 local Emission=require(script.Parent.Emission)
+local Projection=require(script.Parent.Projection)
 local Rays=require(script.Parent.Rays)
 local Timeline=require(script.Parent.Timeline)
 local Diagnostics=require(script.Parent.Diagnostics)
@@ -24,14 +25,21 @@ if previous then
   assert(ok,'Предыдущий редактор не завершился: '..tostring(err))
  else error('Найдено окно Visual Studio без обработчика завершения; перезайди в игру') end
 end
-local testStorage=(Presets.storagePath:gsub('%.json$','_JJS_Cinematic_Test.json'))
-local legacyStorage=testStorage
-testStorage=Presets.featured and 'VXNQR_VisualStudio_Classic_JJS_120.json' or 'VXNQR_VisualStudio_Current_JJS_120.json'
+local legacyStorage=(Presets.storagePath:gsub('%.json$','_JJS_Cinematic_Test.json'))
+local prefix=Presets.featured and 'VXNQR_VisualStudio_Classic_JJS_' or 'VXNQR_VisualStudio_Current_JJS_'
+local testStorage=prefix..'121.json'
 local app={services=services,config=Config.new(services.HttpService,testStorage),current=Schema.defaults(),history={},enabled=false,dead=false,name='Custom',description='',gesture=false,dirty=false,faults={},blocked={}}
 -- Optional executor file helpers only; no filesystem access is required to run.
 local storageRead=type(readfile)=='function' and readfile or nil
 local storageWrite=type(writefile)=='function' and writefile or nil
+local priorStorage=prefix..'120.json'
 local loaded=app.config:load(storageRead)
+if not loaded and storageRead then
+ local prior=Config.new(services.HttpService,priorStorage)
+ if prior:load(storageRead) then
+  prior.path=app.config.path; app.config=prior; loaded=true
+ end
+end
 if storageRead then
  local legacy=Config.new(services.HttpService,legacyStorage)
  if legacy:load(storageRead) then
@@ -51,6 +59,7 @@ app.scene=Scene.new(services)
 app.spatial=Spatial.new(services,app.scene.folder)
 app.cinematic=Cinematic.new(services,app.scene)
 app.emission=Emission.new(services,app.scene)
+app.projection=Projection.new(services,app.scene,app.emission)
 app.rays=Rays.new(services,app.scene,app.emission)
 app.timeline=Timeline.new(app.config.skies)
 function app:snapshot()
@@ -87,6 +96,10 @@ function app:activate(category,immediate)
  if not category or category=='rays' then self.raysActive=true end
  local runtime=self:effective()
  self.scene:apply(runtime,category,immediate)
+ if not category or category=='shadows' then
+  self.projection.scan=0; self.projection.update=0
+  if not runtime.shadows.Projected or not runtime.shadows.Enabled then self.projection:clear() end
+ end
  if not wasEnabled or not category or category=='fog' or category=='weather' or category=='weather2' or category=='weather3' or category=='performance' or category=='cinematic' then self.spatial:apply(runtime) end
  if not runtime.timeline.Enabled then
   local hadCycle=self.scene.groups.timeCycle~=nil
@@ -106,6 +119,10 @@ function app:edit(group,key,value,immediate)
  if group=='sky' then
   if key:match('^Skybox') and value~='' then nextConfig.sky.Horizon='Off'; nextConfig.sky.UseOriginalTextures=false end
   if key=='Horizon' and value~='Off' then nextConfig.sky.UseOriginalTextures=false; nextConfig.sky.Enabled=true end
+ end
+ if group=='shadows' and key=='Projected' and value then
+  local sh=nextConfig.shadows
+  sh.Enabled=true; sh.GlobalShadows=true; sh.Artificial=true; sh.Characters=true; sh.Environment=true
  end
  if group=='shadows' and shadowFillFields[key] then nextConfig.shadows.GradeShadows=true end
  if group=='settings' and key=='Hotkey' then
@@ -146,6 +163,18 @@ function app:enableEmissiveShadows()
  self.current=nextConfig; self.name='Custom'
  self:activate('shadows'); self:activate('emissive')
 end
+function app:requestLampShadows()
+ local s=Schema.clone(self.current.shadows)
+ s.Enabled=true; s.GlobalShadows=true; s.Artificial=true
+ s.Characters=true; s.Environment=true; s.RequestRealistic=true
+ self.scene.styleRequested=nil
+ self:merge('shadows',s,true)
+ if self.scene:styleName()=='Realistic' then return 'Realistic активен. Проверь силуэт справа на стенде.' end
+ return 'Клиент оставил '..self.scene:styleName()..'. Для Soft доступны проекции.'
+end
+local function carryStyle(c,previous)
+ for _,key in ipairs({'RequestRealistic','Projected','ProjectionStrength'}) do c.shadows[key]=previous.shadows[key] end
+end
 function app:selectSky(values)
  local sky=Schema.clone(values)
  sky.Enabled=true; sky.KeepOnPreset=true
@@ -157,12 +186,14 @@ function app:art(name)
  local c=Schema.clone(preset.config)
  local selected=self.current.sky.KeepOnPreset and self.current.sky or self.config.skies[name]
  c.sky=Presets.skyFor(preset,selected)
+ carryStyle(c,self.current)
  c.settings=Schema.clone(self.current.settings); c.performance=Schema.clone(self.current.performance)
  self:replace(c,preset.name,preset.description)
 end
 local sceneGroups={'lighting','shadows','atmosphere','sky','clouds','grading'}
 function app:applyWetCity()
  local c=Schema.clone(Presets.find('Blue Hour').config)
+ carryStyle(c,self.current)
  c.settings=Schema.clone(self.current.settings); c.performance=Schema.clone(self.current.performance)
  local selected=self.current.sky.KeepOnPreset and self.current.sky or self.config.skies['Blue Hour']
  c.sky=Presets.skyFor(Presets.find('Blue Hour'),selected)
@@ -182,6 +213,7 @@ function app:applyScene(name)
  self:snapshot()
  local c=Schema.clone(self.current)
  for _,id in ipairs(sceneGroups) do c[id]=Schema.clone(preset.config[id]) end
+ carryStyle(c,self.current)
  local selected=self.current.sky.KeepOnPreset and self.current.sky or self.config.skies[name]
  c.sky=Presets.skyFor(preset,selected)
  self.current=c; self.name='Custom'; self.description=''
@@ -217,7 +249,7 @@ end
 function app:diagnostics() return Diagnostics.report(self) end
 function app:reset(category) self:merge(category,Schema.defaults()[category]) end
 function app:disable()
- self.enabled=false; self.shadowCompareOriginal=false; self.timeActive=false; self.dynamicActive=false; self.spatialActive=false; self.emissionActive=false; self.raysActive=false; self.rays:clear(); self.emission:clear(); self.spatial:clear(); self.cinematic:clear(); self.scene:stop(); self.dirty=true
+ self.enabled=false; self.shadowCompareOriginal=false; self.timeActive=false; self.dynamicActive=false; self.spatialActive=false; self.emissionActive=false; self.raysActive=false; self.projection:clear(); self.rays:clear(); self.emission:clear(); self.spatial:clear(); self.cinematic:clear(); self.scene:stop(); self.dirty=true
 end
 function app:toggle() if self.enabled then self:disable() else self:activate() end end
 function app:undo()
@@ -243,11 +275,11 @@ function app:quit()
  self:persist(); self.dead=true
  if self.heartbeat then self.heartbeat:Disconnect(); self.heartbeat=nil end
  services.RunService:UnbindFromRenderStep('VES_CameraEffects')
- self.rays:clear(); self.emission:destroy(); self.spatial:clear(); self.cinematic:clear(); self.scene:destroy(); self.ui:destroy()
+ self.projection:clear(); self.rays:clear(); self.emission:destroy(); self.spatial:clear(); self.cinematic:clear(); self.scene:destroy(); self.ui:destroy()
 end
 local ok,err=pcall(function() app.ui=UI.new(app) end)
 if not ok then
- app.rays:clear(); app.emission:destroy(); app.spatial:clear(); app.cinematic:clear(); app.scene:destroy()
+ app.projection:clear(); app.rays:clear(); app.emission:destroy(); app.spatial:clear(); app.cinematic:clear(); app.scene:destroy()
  local partial=playerGui:FindFirstChild('VXNQR_VisualStudio'); if partial then partial:Destroy() end
  error('Visual Studio UI: '..tostring(err))
 end
@@ -259,31 +291,40 @@ services.RunService:BindToRenderStep('VES_CameraEffects',Enum.RenderPriority.Cam
  if not good then app.blocked.MotionBlur=true; app.faults.MotionBlur=tostring(why) end
 end)
 local frames,elapsed,saveElapsed=0,0,0
+local mixedGroups={'lighting','atmosphere','clouds','fog','grading','post','water','sky'}
+local function advanceTimeline(timeline,dt)
+ local frame=timeline:step(dt)
+ if frame then
+  for _,id in ipairs(mixedGroups) do
+   if id~='lighting' or app.current.dynamics.Lighting then app.scene:apply(frame,id) end
+  end
+  app.spatial:apply(frame)
+ end
+ if timeline.config.timeline.Enabled then app.scene:write('timeCycle',services.Lighting,'ClockTime',timeline.clock) end
+end
+local function run(name,object,fn,dt,cleanup,owner)
+ if app.blocked[name] then return end
+ local good,why=pcall(fn,object,dt)
+ if not good then
+  app.faults[name]=tostring(why); app.blocked[name]=true
+  if cleanup then pcall(cleanup,owner or object) end
+  app.ui:status(name..': '..tostring(why)); warn('Visual Studio '..name..': '..tostring(why))
+ end
+end
 app.heartbeat=services.RunService.Heartbeat:Connect(function(dt)
  if app.dead then return end
- local function run(name,fn,cleanup)
-  if app.blocked[name] then return end
-  local good,why=pcall(fn)
-  if not good then app.faults[name]=tostring(why); app.blocked[name]=true; if cleanup then pcall(cleanup) end; app.ui:status(name..': '..tostring(why)); warn('Visual Studio '..name..': '..tostring(why)) end
- end
+ if app.enabled then run('Scene',app.scene,Scene.step,dt,app.disable,app) end
  if app.enabled then
-  run('Scene',function() app.scene:step(dt) end,function() app:disable() end)
-  run('Spatial',function() app.spatial:step(dt) end,function() app.spatial:clear() end)
-  if app.cinematic.config then run('Cinematic',function() app.cinematic:step(dt) end,function() app.cinematic:clear() end) end
-  run('Emission',function() app.emission:step(dt) end,function() app.emission:clear() end)
-  run('Rays',function() app.rays:step(dt) end,function() app.rays:clear() end)
-  run('Timeline',function()
-   local frame=app.timeline:step(dt)
-   if frame then
-    for _,id in ipairs({'lighting','atmosphere','clouds','fog','grading','post','water','sky'}) do
-     if id~='lighting' or app.current.dynamics.Lighting then app.scene:apply(frame,id) end
-    end
-    app.spatial:apply(frame)
-   end
-   if app.timeline.config.timeline.Enabled then app.scene:write('timeCycle',services.Lighting,'ClockTime',app.timeline.clock) end
-  end)
+  if app.spatial.active then run('Spatial',app.spatial,Spatial.step,dt,Spatial.clear) end
+  if app.cinematic.config then run('Cinematic',app.cinematic,Cinematic.step,dt,Cinematic.clear) end
+  if app.emission.config.Enabled or #app.emission.pool>0 then run('Emission',app.emission,Emission.step,dt,Emission.clear) end
+  local rays=app.rays.config
+  if rays.Sun or rays.Moon or rays.Lights or #app.rays.pool>0 then run('Rays',app.rays,Rays.step,dt,Rays.clear) end
+  if app.current.shadows.Projected then run('Projection',app.projection,Projection.step,dt,Projection.clear) end
+  local timeline=app.timeline.config
+  if timeline.timeline.Enabled or timeline.dynamics.Enabled then run('Timeline',app.timeline,advanceTimeline,dt) end
  end
- run('UI',function() app.ui:step(dt) end)
+ run('UI',app.ui,UI.step,dt)
  if app.frameMeasurement then app:recordFrame(dt) end
  frames=frames+1; elapsed=elapsed+dt; saveElapsed=saveElapsed+dt
  if elapsed>=1 then

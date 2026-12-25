@@ -66,7 +66,7 @@ function State:release(o,k)
  self.tweens[r]=nil
  local ok,current=read(o,k)
  if r.conn then r.conn:Disconnect() end
- if ok and r.last~=nil and current==r.last then pcall(function() o[k]=r.base end) end
+ if ok and r.last~=nil and current==r.last and current~=r.base then pcall(function() o[k]=r.base end) end
  fields[k]=nil
  if next(fields)==nil then self.records[o]=nil end
 end

@@ -191,6 +191,30 @@ function Scene:world(o,wetOnly)
   else self.state:release(o,'Color') end
  elseif o:IsA('PostEffect') then self:suppress(o) end
 end
+function Scene:styleName()
+ local ok,name=pcall(function() return self.s.Lighting.LightingStyle.Name end)
+ return ok and name or 'Unknown'
+end
+function Scene:syncStyle(sh)
+ local wanted=sh.Enabled and sh.RequestRealistic
+ if self.styleRequested==wanted then return end
+ self.styleRequested=wanted
+ self.styleError=nil
+ self.state.unsupported['Lighting.LightingStyle']=nil
+ if not wanted then self:release('requestedStyle'); return end
+ local lighting=self.s.Lighting
+ if self:styleName()=='Realistic' then return end
+ -- One public property write per opt-in. A denied or ignored request must never become a retry loop.
+ local ok,changed=pcall(function()
+  assert(lighting.LightingStyle~=nil,'LightingStyle unavailable')
+  return self:write('requestedStyle',lighting,'LightingStyle',Enum.LightingStyle.Realistic)
+ end)
+ if not ok or not changed or self:styleName()~='Realistic' then
+  self.styleError=not ok and tostring(changed) or self.state.unsupported['Lighting.LightingStyle'] or 'LightingStyle unchanged'
+  self:release('requestedStyle')
+  self.state:release(lighting,'LightingStyle')
+ end
+end
 function Scene:applySoftContrast(sh,sec)
  local active=false
  if sh.GradeShadows and sh.SoftContrast then
@@ -345,7 +369,7 @@ function Scene:apply(c,category,immediate)
  local function wants(id) return not category or category==id end
  if wants('lighting') then self.lightingManaged=c.lighting.Enabled end
  if wants('camera') then self.cameraManaged=c.camera.Enabled; self:applyFieldOfView() end
- if wants('shadows') then self.shadowManaged=true end
+ if wants('shadows') then self.shadowManaged=true; self:syncStyle(s) end
  if wants('reflection') then self.reflectionManaged=true end
  if wants('environment') then self.environmentManaged=true end
  for _,id in ipairs(lightTypes) do if wants(id) or wants('lightGlobal') then self.managedLights[id]=true end end
@@ -611,6 +635,7 @@ function Scene:step(dt)
  end
 end
 function Scene:stop()
+ self.styleRequested=nil; self.styleError=nil
  self:clearHorizon(); self.adapt=nil
  self.cameraManaged=false; self.fovCamera=nil
  self.focusConfig=nil; self.focusCamera=nil; self.focusTarget=nil; self.focusParams=nil; self.focusCharacter=nil; self.focusFilterSet=false
