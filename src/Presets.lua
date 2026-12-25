@@ -1,6 +1,7 @@
 local Schema=require(script.Parent.Schema)
+local CityLooks=require(script.Parent.CityLooks)
 local Looks=require(script.Parent.Looks)
-local P={title='VISUAL STUDIO CLASSIC  /  1.1.10',storagePath='VXNQR_VisualStudio_Classic_v1.json',art={},skies={},profiles={
+local P={title='VISUAL STUDIO CLASSIC  /  1.2.0',storagePath='VXNQR_VisualStudio_Classic_v1.json',art={},skies={},profiles={
  ['Maximum Visual Quality']={ParticleBudget=3000,UpdateHz=12,WorldBatch=200},
  Ultra={ParticleBudget=1800,UpdateHz=10,WorldBatch=160},High={ParticleBudget=1200,UpdateHz=8,WorldBatch=120},
  Balanced={ParticleBudget=700,UpdateHz=6,WorldBatch=90},Performance={ParticleBudget=300,UpdateHz=4,WorldBatch=60}}}
@@ -131,6 +132,7 @@ for _,grade in ipairs(P.grades) do
 end
 P.art[#P.art+1]=Looks.hdr()
 Looks.appendGrades(P.grades)
+CityLooks.append(P)
 P.names={}; for _,p in ipairs(P.art) do table.insert(P.names,p.name) end
 for _,f in ipairs(Schema.groups.dynamics.fields) do if f.key=='From' or f.key=='To' then f.options=P.names end end
 function P.find(name) for _,p in ipairs(P.art) do if p.name==name then return p end end end

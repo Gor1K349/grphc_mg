@@ -4,7 +4,7 @@ local function check(v,message) checks=checks+1; assert(v,message or ('check '..
 check(Schema.validate(Schema.defaults()),'default schema')
 for _,p in ipairs(Presets.art) do check(Schema.validate(p.config),p.name) end
 for _,p in ipairs(Presets.skies) do check(Schema.validate({sky=p.sky}),p.name) end
-check(#Presets.art==29 and #Presets.skies==9)
+check(#Presets.art==35 and #Presets.skies==15)
 check(not Schema.validate({unknown={}})); check(not Schema.validate({lighting={Brightness=0/0}}))
 check(not Schema.validate({fog={Cells=4.5}})); check(not Schema.validate({sky={SkyboxFt='https://example.com/code'}}))
 check(not Schema.validate({fog={FogStart=500,FogEnd=100}})); check(not Schema.validate({post={Bloom='yes'}}))
@@ -36,7 +36,7 @@ for _,f in ipairs({'Bk','Dn','Ft','Lf','Rt','Up'}) do complete.skies[1].assetIds
 check(cfg:importSkies(MOCK.services.HttpService:JSONEncode(complete)),'complete library imported')
 check(cfg.skies.Generated.SkyboxUp=='12345')
 check(not Schema.validate({grading={TintColor={0.1,10,20}}}),'fractional RGB rejected')
-print('PASS schema, 29 art + nine sky recipes, ownership, interpolation, import validation, persistence ('..checks..' checks)')
+print('PASS schema, 35 art + 15 sky recipes, ownership, interpolation, import validation, persistence ('..checks..' checks)')
 -- Execute the actual bundled entry point with deterministic engine doubles.
 local originalClock=MOCK.lighting.ClockTime
 local lamp=Instance.new('PointLight'); lamp.Brightness=2; lamp.Parent=MOCK.body
@@ -373,11 +373,11 @@ app6:quit()
 print('PASS weather geometry, sky loading and screen effects; '..checks..' total assertions')
 
 local current=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Current.luau'))()
-check(current.config.path=='VXNQR_VisualStudio_v1_JJS_Cinematic_Test.json','Current uses an isolated test save')
+check(current.config.path=='VXNQR_VisualStudio_Current_JJS_120.json','Current uses an isolated test save')
 current:art('Melancholic Blue')
 check(current.current.lighting.ClockTime==15.78 and current.current.fog.Enabled,'Current applies the modified Melancholic Blue')
 local classic=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
-check(current.dead and classic.config.path=='VXNQR_VisualStudio_Classic_v1_JJS_Cinematic_Test.json','loading Classic replaces Current and uses separate saves')
+check(current.dead and classic.config.path=='VXNQR_VisualStudio_Classic_JJS_120.json','loading Classic replaces Current and uses separate saves')
 classic:art('Melancholic Blue')
 check(classic.current.lighting.ClockTime==16.9 and not classic.current.fog.Enabled,'Classic applies the original Melancholic Blue')
 classic:quit()
@@ -385,7 +385,7 @@ print('PASS standalone editions and isolated saves; '..checks..' total assertion
 
 local saves=0
 writefile=function(path)
- check(path=='VXNQR_VisualStudio_Classic_v1_JJS_Cinematic_Test.json','Classic autosave path')
+ check(path=='VXNQR_VisualStudio_Classic_JJS_120.json','Classic autosave path')
  saves=saves+1
 end
 local autosave=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
@@ -611,3 +611,117 @@ localScene:destroy()
 check(light.Brightness==1,'scene cleanup restores game lamps')
 for _,part in ipairs(geometry) do part:Destroy() end
 print('PASS wet-road projection, fog preset, cleanup, frame timing and priority queue; '..checks..' total assertions')
+
+do
+ local Horizon=testRequire('Horizon')
+ local seen={}
+ check(#Presets.featured==6 and Presets.startup.name=='Shibuya Blue','new gallery')
+ check(not Schema.validate({sky={Horizon='Unknown'}}),'reject unknown sky')
+ for i,look in ipairs(Presets.featured) do
+  local name=look.config.sky.Horizon
+  check(not seen[name] and Horizon.palette(name) and Presets.skies[i+9].sky.Sun==look.config.sky.Sun,'matched sky '..name)
+  seen[name]=true
+  local restored=cfg:decode(cfg:encode(look.config,look.name,look.description))
+  check(restored.config.sky.Horizon==name and restored.config.lighting.AdaptExposure,'JSON '..name)
+ end
+ local prevNoise=math.noise
+ math.noise=function(x,y,z) return math.sin(x+y+z)*0.2 end
+ local sky={}; for _,k in ipairs(Horizon.fields) do sky[k]='original' end
+ for _,name in ipairs(Horizon.names) do
+  for i=0,24 do
+   local t=i/12-1
+   local function p(f,u,v) return Horizon.sample(name,f,u,v) end
+   check(p(3,1,t)==p(5,-1,t) and p(3,-1,t)==p(4,1,t) and p(1,-1,t)==p(5,1,t)
+    and p(1,1,t)==p(4,-1,t) and p(6,t,1)==p(1,-t,-1) and p(6,t,-1)==p(3,t,-1)
+    and p(6,1,t)==p(5,t,-1) and p(6,-1,t)==p(4,-t,-1) and p(2,t,1)==p(3,t,1)
+    and p(2,t,-1)==p(1,-t,1) and p(2,1,t)==p(5,-t,1) and p(2,-1,t)==p(4,t,1),name..' cubemap edges')
+  end
+ end
+ local freed,allocations,failAt=0,0,0
+ local oldBuffer,oldContent=buffer,Content
+ buffer={create=function(size) return {length=size} end,writeu32=function(b,idx,v) assert(idx+4<=b.length and v>=0 and v<=4294967295) end}
+ Content={fromObject=function(im) return im end}
+ services.AssetService={CreateEditableImage=function()
+  allocations=allocations+1; if allocations==failAt then return nil end
+  return {WritePixelsBuffer=function() end,Destroy=function() freed=freed+1 end}
+ end}
+ local job=Horizon.start('Indigo','Performance')
+ job.size=18
+ for i=1,150 do
+  if job.state~='building' then break end
+  assert(sky.SkyboxUpContent=='original','no partial publication')
+  Horizon.step(job,sky)
+ end
+ check(job.state=='ready' and #job.images==6 and sky.SkyboxUpContent==job.images[6],'complete cube')
+ Horizon.release(job); check(freed==6,'cube released')
+ failAt=allocations+4
+ job=Horizon.start('Midnight','Ultra'); job.size=16
+ for i=1,100 do Horizon.step(job,sky) end
+ check(job.state=='fallback' and freed==9 and #job.images==0,'partial allocation rollback')
+ services.AssetService=nil; buffer=oldBuffer; Content=oldContent; math.noise=prevNoise
+end
+do
+ local previousExposure=lighting.ExposureCompensation
+ local originalRay=services.Workspace.Raycast
+ local roof=Instance.new('Part'); roof.Size=Vector3.new(30,1,30); roof.Transparency=0; roof.Parent=services.Workspace
+ local indoor=false
+ services.Workspace.Raycast=function(_,origin,dir)
+  if indoor and dir.Y>0 then return {Instance=roof} end
+  return originalRay(services.Workspace,origin,dir)
+ end
+ local s=Scene.new(services)
+ local c=Schema.clone(Presets.startup.config)
+ s:apply(c,nil,true); s:step(0.1)
+ check(s.horizon.state=='fallback' and s.nodes.sky.SkyboxBk==Presets.defaultSky.SkyboxBk,'no editable textures fallback')
+ local base=c.lighting.ExposureCompensation
+ indoor=true
+ for _=1,70 do s:step(0.05) end
+ check(math.abs(lighting.ExposureCompensation-base-c.lighting.InteriorLift)<0.004,'interior exposure lift')
+ indoor=false
+ for _=1,70 do s:step(0.05) end
+ check(math.abs(lighting.ExposureCompensation-base)<0.004,'open sky exposure')
+ lighting.ExposureCompensation=-0.9; indoor=true; s:step(1); s:destroy()
+ check(lighting.ExposureCompensation==-0.9,'yield to game lighting')
+ lighting.ExposureCompensation=previousExposure
+ local folder=Instance.new('Folder'); folder.Parent=services.Workspace
+ local rain=testRequire('Rain').new(folder)
+ local hit={Instance=roof,Position=Vector3.new(),Normal=Vector3.new(0,1,0),Material=Enum.Material.Concrete}
+ roof.Anchored=true
+ local city=Cinematic.new(services,{folder=folder,lightIndex={}})
+ city:configure(c)
+ check(city:sheltered(hit),'roof above asphalt')
+ c.cinematic.Shelter=false; check(not city:sheltered(hit),'roof opt out')
+ city:clear()
+ for i=1,16 do
+  rain:impact(hit,Vector3.new(0,6,0),3,c.cinematic,0.6,Color3.new(1,1,1))
+  rain:stepRings(0.05,3)
+ end
+ check(#rain.rings==3,'ring limit enforced')
+ rain:clear(); check(not rain.rings[1].surface.Enabled,'hide impacts')
+ rain:destroy(); check(#folder:GetChildren()==0,'rings destroyed')
+ folder:Destroy(); roof:Destroy(); services.Workspace.Raycast=originalRay
+end
+do
+ local oldPath='VXNQR_VisualStudio_Classic_v1_JJS_Cinematic_Test.json'
+ local old=Schema.defaults(); old.settings.Hotkey='F8'; old.performance.Profile='High'; old.lighting.ClockTime=11.25
+ local raw=services.HttpService:JSONEncode({version=1,last=old})
+ readfile=function(path) assert(path==oldPath); return raw end
+ local savedPath
+ writefile=function(path) savedPath=path end
+ local a=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
+ check(a.name=='Shibuya Blue' and a.legacySession.lighting.ClockTime==11.25,'fresh start with old session available')
+ check(a.current.settings.Hotkey=='F8' and a.current.performance.Profile=='High','carry hotkey and quality')
+ a:art('Silver Rain')
+ local ws=services.Workspace; local cam=ws.CurrentCamera
+ a:edit('weather','ScreenDrops',true)
+ a.spatial:step(0.25); ws.CurrentCamera=nil; a.spatial:step(0.25)
+ check(not a.spatial.outdoors and a.spatial.weatherLayers.weather.rain.count==0,'no camera cleanup')
+ ws.CurrentCamera=cam; a.spatial:step(0.25)
+ check(a.spatial.outdoors and a.spatial.screenRain,'rain restored after camera change')
+ a:edit('sky','SkyboxFt','125')
+ check(a.current.sky.Horizon=='Off' and not a.scene.horizon,'manual textures take priority')
+ a:quit()
+ check(savedPath=='VXNQR_VisualStudio_Classic_JJS_120.json','never write the old session')
+ readfile=nil; writefile=nil
+end
+print('PASS city looks, sky seams, memory fallback, exposure, ripples, camera and saves; '..checks..' total assertions')

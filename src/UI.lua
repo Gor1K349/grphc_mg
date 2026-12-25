@@ -1,5 +1,6 @@
 local Schema=require(script.Parent.Schema)
 local Presets=require(script.Parent.Presets)
+local Horizon=require(script.Parent.Horizon)
 local ShadowProbe=require(script.Parent.ShadowProbe)
 local UI={}; UI.__index=UI
 local colors={bg=Color3.fromRGB(16,19,27),panel=Color3.fromRGB(24,29,40),field=Color3.fromRGB(34,41,55),text=Color3.fromRGB(230,236,247),muted=Color3.fromRGB(151,166,190),accent=Color3.fromRGB(119,185,218)}
@@ -21,7 +22,7 @@ function UI.new(app)
  round(self.window,14); make('UIStroke',{Color=Color3.fromRGB(64,85,107),Thickness=1,Transparency=0.2},self.window)
  make('UIGradient',{Color=ColorSequence.new(colors.panel,colors.bg),Rotation=35},self.window)
  self.top=make('Frame',{Size=UDim2.new(1,0,0,58),BackgroundColor3=colors.panel,BackgroundTransparency=0.1,Active=true},self.window)
- local title=label(self.top,Presets.title..' · JJS TEST',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
+ local title=label(self.top,Presets.title..' · JJS',16); title.Position=UDim2.fromOffset(20,10); title.Size=UDim2.new(1,-250,0,30); title.Font=Enum.Font.GothamBold
  local actions={{'—',function() self:toggleMinimize() end},{'□',function() self:toggleMaximize() end},{'×',function() self.app:quit() end}}
  for i,a in ipairs(actions) do
   local button=self:button(self.top,a[1],a[2],false)
@@ -285,15 +286,43 @@ function UI:custom()
   self:button(self.body,'Удалить '..key,function() self.app.config.presets[key]=nil; self.app:persist(); self:show('custom') end,true)
  end
 end
+local function paletteTile(card,name,width,height)
+ local p=Horizon.palette(name)
+ local tile=make('Frame',{Position=UDim2.fromOffset(8,8),Size=UDim2.fromOffset(width,height),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0},card)
+ round(tile,5)
+ local function rgb(i) return Color3.fromRGB(table.unpack(p[i])) end
+ make('UIGradient',{Color=ColorSequence.new(rgb(1),rgb(4)),Rotation=82},tile)
+ make('Frame',{Size=UDim2.new(1,0,0,3),Position=UDim2.new(0,0,1,-6),BackgroundColor3=rgb(5),BorderSizePixel=0,BackgroundTransparency=0.28},tile)
+end
+function UI:cityGallery()
+ if not Presets.featured then return end
+ for _,item in ipairs(Presets.featured) do
+  local card=make('Frame',{Size=UDim2.new(1,0,0,82),BackgroundColor3=colors.panel},self.body); round(card,7)
+  paletteTile(card,item.config.sky.Horizon,68,66)
+  local b=self:button(card,item.name,function()
+   self.app:art(item.name)
+   self:status(item.name..(self.app.current.sky.KeepOnPreset and ' · сохранено ручное небо' or ''))
+  end,true)
+  b.Position=UDim2.fromOffset(86,7); b.Size=UDim2.new(1,-96,0,29)
+  local text=label(card,item.description,12)
+  text.Position=UDim2.fromOffset(88,37); text.Size=UDim2.new(1,-98,0,41); text.TextColor3=colors.muted
+ end
+end
 function UI:skyLibrary()
  self:text('Skybox Studio',22)
  self:text('Выбор карточки закрепляет небо. Чтобы снова брать небо из графического пресета, отключи сохранение выбранного неба.')
  self.skyStatus=self:text('')
- local all={}; for _,x in ipairs(Presets.skies) do table.insert(all,x) end
+ self:button(self.body,'Брать небо из следующих пресетов',function()
+  self.app:edit('sky','KeepOnPreset',false); self:show('sky')
+ end,true)
+ local all={}
+ for _,x in ipairs(Presets.skies) do if x.sky.Horizon~='Off' then table.insert(all,x) end end
+ for _,x in ipairs(Presets.skies) do if x.sky.Horizon=='Off' then table.insert(all,x) end end
  for _,name in ipairs(sorted(self.app.config.skies)) do table.insert(all,{name=name,sky=self.app.config.skies[name],custom=true,description='Пользовательское небо'}) end
  for _,x in ipairs(all) do
   local card=make('Frame',{Size=UDim2.new(1,0,0,86),BackgroundColor3=colors.panel},self.body); round(card)
-  make('ImageLabel',{Position=UDim2.fromOffset(8,8),Size=UDim2.fromOffset(70,70),BackgroundColor3=colors.field,Image=Schema.asset(x.sky.SkyboxFt)~='' and Schema.asset(x.sky.SkyboxFt) or 'rbxasset://textures/sky/sky512_ft.tex'},card)
+  if x.sky.Horizon~='Off' then paletteTile(card,x.sky.Horizon,70,70)
+  else make('ImageLabel',{Position=UDim2.fromOffset(8,8),Size=UDim2.fromOffset(70,70),BackgroundColor3=colors.field,Image=Schema.asset(x.sky.SkyboxFt)~='' and Schema.asset(x.sky.SkyboxFt) or 'rbxasset://textures/sky/sky512_ft.tex'},card) end
   local b=self:button(card,x.name,function() self.app:selectSky(x.sky); self:show('sky'); self:status(x.name..' · небо закреплено') end,true); b.Position=UDim2.fromOffset(90,8); b.Size=UDim2.new(1,-102,0,30)
   local l=label(card,x.description,11); l.TextColor3=colors.muted; l.Position=UDim2.fromOffset(90,42); l.Size=UDim2.new(1,-102,0,36)
  end
@@ -333,8 +362,18 @@ function UI:show(tab)
    if string.find(string.lower(f.label..' '..f.key..' '..id),query,1,true) then self:row(id,f) end
   end end
  elseif tab=='home' then
-  self:text('Свет создаёт настроение.',26)
+  if Presets.featured then
+   self:text('JJS   /   Classic     1.2',22)
+   self:text('Выбери свет для города. '..self.app.current.settings.Hotkey..' скрывает окно. Для сравнения с игрой нажми Original.')
+   if self.app.legacySession then
+    self:button(self.body,'Вернуть настройки из Classic 1.1.10',function()
+     self.app:replace(self.app.legacySession,'Classic 1.1.10'); self:show('home')
+    end,true)
+   end
+   self:cityGallery()
+  else
   self:text(#Presets.art..' художественных пресетов и отдельное небо. Начни с Morning Serenity, затем настрой картинку под свою карту.')
+  end
   self:button(self.body,'Применить Morning Serenity',function() self.app:art('Morning Serenity'); self:show('home') end,true)
   self:button(self.body,'Blue Hour · Мокрый город',function() self.app:applyWetCity(); self:show('cinematic') end,true)
   self:button(self.body,'Открыть графические пресеты',function() self:show('presets') end,true)
@@ -348,9 +387,12 @@ function UI:show(tab)
  elseif tab=='presets' then
   self:text('Графические пресеты',22)
   self:button(self.body,'Original / Vanilla',function() self.app:disable(); self:status('Исходная графика восстановлена') end,true)
-  for _,p in ipairs(Presets.art) do
+  self:cityGallery()
+  for i,p in ipairs(Presets.art) do
+   if not Presets.featured or i<=#Presets.art-#Presets.featured then
    self:text(p.name,17); self:text(p.description)
    self:button(self.body,'Применить '..p.name,function() self.app:art(p.name); self:status(p.name..' применён') end,true)
+   end
   end
  elseif tab=='lights' then for _,id in ipairs({'lightGlobal','PointLight','SpotLight','SurfaceLight','emissive'}) do self:category(id) end
  elseif tab=='custom' then self:custom()
@@ -626,6 +668,10 @@ function UI:step(dt)
   local status=''
   if job and job.state=='loading' then status='Проверяется загрузка всех граней…'
   elseif job and job.state=='fallback' then status='Выбранная карта недоступна. Используется классическое небо Roblox.' end
+  local h=self.app.scene.horizon
+  if h and h.state=='building' then status=h.name..' · построение неба '..math.floor(((h.face-1)+h.row/h.size)*100/6)..'%'
+  elseif h and h.state=='ready' then status=h.name..' · 6 граней по '..h.size..' × '..h.size
+  elseif h then status='Клиент не поддержал EditableImage для неба. Включены текстуры Roblox.' end
   self.skyStatus.Visible=status~=''
   if self.skyStatus.Text~=status then self.skyStatus.Text=status end
  end

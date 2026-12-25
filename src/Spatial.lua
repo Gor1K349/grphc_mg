@@ -143,13 +143,23 @@ function Spatial:rayParams()
 end
 function Spatial:step(dt)
  if not self.active then return end
- self.clock=self.clock+dt; local c=self.config; local camera=self.s.Workspace.CurrentCamera; if not camera then return end
+ self.clock=self.clock+dt; local c=self.config; local camera=self.s.Workspace.CurrentCamera
+ if not camera then
+  if self.outdoors then
+   for _,layer in pairs(self.weatherLayers) do
+    if layer.rain then layer.rain:clear() end
+    layer.e.Enabled=false; layer.e:Clear()
+   end
+  end
+  self.outdoors=false
+  return
+ end
  local center=camera.CFrame.Position; local f=c.fog
  local params=self:rayParams()
  for id,layer in pairs(self.weatherLayers) do
   if layer.rain then
    local w=c[id]
-   if self.outdoors then layer.rain:step(dt,center,self.s.Workspace,params,w,recipes[w.Mode],math.min(self.layerBudget,144/self.activeLayers),layer.color)
+   if self.outdoors then layer.rain:step(dt,center,self.s.Workspace,params,w,recipes[w.Mode],math.min(self.layerBudget,144/self.activeLayers),layer.color,c.cinematic,math.floor(math.clamp(c.performance.ParticleBudget/100,3,12)/self.activeLayers))
    else layer.rain:clear() end
   end
  end

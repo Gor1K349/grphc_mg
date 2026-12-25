@@ -25,12 +25,28 @@ if previous then
  else error('Найдено окно Visual Studio без обработчика завершения; перезайди в игру') end
 end
 local testStorage=(Presets.storagePath:gsub('%.json$','_JJS_Cinematic_Test.json'))
+local legacyStorage=testStorage
+testStorage=Presets.featured and 'VXNQR_VisualStudio_Classic_JJS_120.json' or 'VXNQR_VisualStudio_Current_JJS_120.json'
 local app={services=services,config=Config.new(services.HttpService,testStorage),current=Schema.defaults(),history={},enabled=false,dead=false,name='Custom',description='',gesture=false,dirty=false,faults={},blocked={}}
 -- Optional executor file helpers only; no filesystem access is required to run.
 local storageRead=type(readfile)=='function' and readfile or nil
 local storageWrite=type(writefile)=='function' and writefile or nil
-app.config:load(storageRead)
-app.current=app.config.last or Schema.clone(Presets.art[7].config)
+local loaded=app.config:load(storageRead)
+if storageRead then
+ local legacy=Config.new(services.HttpService,legacyStorage)
+ if legacy:load(storageRead) then
+  if not loaded then app.config.presets=legacy.presets; app.config.skies=legacy.skies; app.config.ui=legacy.ui end
+  app.legacySession=legacy.last
+ end
+end
+local startup=Presets.startup or Presets.art[7]
+app.current=app.config.last or Schema.clone(startup.config)
+if not app.config.last then app.name=startup.name; app.description=startup.description end
+if not loaded and app.legacySession and not Presets.featured then app.current=app.legacySession; app.name='Custom' end
+if not loaded and app.legacySession then
+ app.current.settings=Schema.clone(app.legacySession.settings)
+ app.current.performance=Schema.clone(app.legacySession.performance)
+end
 app.scene=Scene.new(services)
 app.spatial=Spatial.new(services,app.scene.folder)
 app.cinematic=Cinematic.new(services,app.scene)
@@ -71,14 +87,14 @@ function app:activate(category,immediate)
  if not category or category=='rays' then self.raysActive=true end
  local runtime=self:effective()
  self.scene:apply(runtime,category,immediate)
- if not wasEnabled or not category or category=='fog' or category=='weather' or category=='weather2' or category=='weather3' or category=='performance' then self.spatial:apply(runtime) end
+ if not wasEnabled or not category or category=='fog' or category=='weather' or category=='weather2' or category=='weather3' or category=='performance' or category=='cinematic' then self.spatial:apply(runtime) end
  if not runtime.timeline.Enabled then
   local hadCycle=self.scene.groups.timeCycle~=nil
   self.scene:release('timeCycle')
   local manual=self.scene.groups.lighting
   if hadCycle and manual and manual[services.Lighting] and manual[services.Lighting].ClockTime and self.current.lighting.Enabled then self.scene:write('lighting',services.Lighting,'ClockTime',self.current.lighting.ClockTime,self.current.settings.Smooth and self.current.settings.Transition or 0) end
  end
- if not wasEnabled or not category or category=='cinematic' then self.cinematic:configure(runtime) end
+ if not wasEnabled or not category or category=='cinematic' or category=='performance' then self.cinematic:configure(runtime) end
  self.emission:configure(runtime); self.rays:configure(runtime); self.timeline:configure(runtime,category)
  self.blocked={}; self.faults={}
  self.dirty=true
@@ -87,6 +103,10 @@ local shadowFillFields={Depth=true,Darkness=true,Contrast=true,Tint=true,TintStr
 function app:edit(group,key,value,immediate)
  local wasDynamic=self.current.dynamics.Enabled
  local nextConfig=Schema.clone(self.current); nextConfig[group][key]=value
+ if group=='sky' then
+  if key:match('^Skybox') and value~='' then nextConfig.sky.Horizon='Off'; nextConfig.sky.UseOriginalTextures=false end
+  if key=='Horizon' and value~='Off' then nextConfig.sky.UseOriginalTextures=false; nextConfig.sky.Enabled=true end
+ end
  if group=='shadows' and shadowFillFields[key] then nextConfig.shadows.GradeShadows=true end
  if group=='settings' and key=='Hotkey' then
   local ok,k=pcall(function() return Enum.KeyCode[value] end)

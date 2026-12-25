@@ -1,5 +1,6 @@
 local Schema=require(script.Parent.Schema)
 local State=require(script.Parent.State)
+local Horizon=require(script.Parent.Horizon)
 local Scene={}; Scene.__index=Scene
 local function rgb(v) return Color3.fromRGB(v[1],v[2],v[3]) end
 local function kelvin(k)
@@ -283,25 +284,40 @@ function Scene:skyTextures(v)
  elseif job.state=='fallback' then self.skyAppliedFaces=defaultFaces end
  return self.skyAppliedFaces or defaultFaces
 end
+function Scene:clearHorizon()
+ Horizon.release(self.horizon)
+ self.horizon=nil
+end
 function Scene:applySky(v,sec)
  local L=self.s.Lighting
  if not v.Enabled then
+  self:clearHorizon()
   self:release('sky'); self:release('skyOthers')
   local own=self.nodes.sky; if own and self.created[own] then own:Destroy(); self.created[own]=nil end
   self.nodes.sky=nil; self.skyOriginal=nil; self.skySelection=nil; self.skyAppliedFaces=nil; return
  end
  local o=self.nodes.sky
  if not o or o.Parent~=L then
+  self:clearHorizon()
   if o then self:release('sky'); self.created[o]=nil; o:Destroy() end
   self.skyOriginal=L:FindFirstChildOfClass('Sky') or self.skyOriginal
   o=Instance.new('Sky'); o.Name='VES_Sky'; o:SetAttribute('VisualStudioOwned',true); self.created[o]=true
   self.nodes.sky=o
  end
  for _,other in ipairs(L:GetChildren()) do if other:IsA('Sky') and other~=o then self:detach('skyOthers',other) end end
- local textures=self:skyTextures(v)
- for i,face in ipairs(skyFaces) do
-  local key='Skybox'..face
-  if o[key]~=textures[i] then self:write('sky',o,key,textures[i]) end
+ local name=not v.UseOriginalTextures and v.Horizon or 'Off'
+ local quality=self.config.performance.Profile
+ local old=self.horizon
+ if old and (old.name~=name or old.quality~=quality) then self:clearHorizon() end
+ if name~='Off' and not self.horizon then self.horizon=Horizon.start(name,quality) end
+ -- Content and URI fields are aliases on our own temporary Sky.
+ if self.horizon then self.skySelection=nil; self.skyAppliedFaces=nil end
+ if not self.horizon or self.horizon.state~='ready' then
+  local textures=self.horizon and defaultFaces or self:skyTextures(v)
+  for i,face in ipairs(skyFaces) do
+   local key='Skybox'..face
+   if old~=self.horizon or o[key]~=textures[i] then o[key]=textures[i] end
+  end
  end
  self.appliedSkyConfig=v
  for _,key in ipairs({'CelestialBodiesShown','SunAngularSize','MoonAngularSize','StarCount'}) do
@@ -335,12 +351,19 @@ function Scene:apply(c,category,immediate)
  for _,id in ipairs(lightTypes) do if wants(id) or wants('lightGlobal') then self.managedLights[id]=true end end
  if wants('lighting') then
   local v=c.lighting
+  self.adapt=nil
+  if v.Enabled and v.AdaptExposure and not c.dynamics.Enabled and v.InteriorLift>0 then
+   self.adapt={wait=sec,timer=0,target=0,offset=0,params=RaycastParams.new()}
+   self.adapt.params.FilterType=Enum.RaycastFilterType.Exclude
+   self.adapt.params.IgnoreWater=true
+  end
   if v.Enabled then
    for _,key in ipairs({'ClockTime','Brightness','ExposureCompensation','ColorShift_Top','ColorShift_Bottom','GeographicLatitude'}) do
     local x=v[key]; if type(x)=='table' then x=rgb(x) end
     if key=='ColorShift_Top' then x=multiply(x,kelvin(v.Temperature)) end
     if key~='ClockTime' or not c.timeline.Enabled then self:write('lighting',L,key,x,sec) end
    end
+   if self.adapt then self.adapt.last=L.ExposureCompensation end
   else self:release('lighting') end
  end
  if wants('lighting') or wants('shadows') then self:composeAmbient(c,sec) end
@@ -368,7 +391,7 @@ function Scene:apply(c,category,immediate)
    if o and self.created[o] then o:Destroy(); self.created[o]=nil; self.nodes.atmosphere=nil end
   end
  end
- if wants('sky') then self:applySky(c.sky,sec) end
+ if wants('sky') or (category=='performance' and self.horizon) then self:applySky(c.sky,sec) end
  if wants('clouds') then
   local v=c.clouds
   if v.Enabled then
@@ -503,10 +526,64 @@ function Scene:drain(queue,head,limit)
  if head>1 and queue[head]==nil then return {},1,count end
  return queue,head,count
 end
+-- Require overhead cover and multiple blocked diagonals to ignore narrow fixtures.
+local probes={Vector3.new(0,34,0),Vector3.new(14,19,0),Vector3.new(-14,19,0),Vector3.new(0,19,14),Vector3.new(0,19,-14)}
+function Scene:stepExposure(dt)
+ local a=self.adapt
+ local light=self.s.Lighting
+ if self.config.dynamics.Enabled then self.adapt=nil; return end
+ if a.wait>0 then
+  a.wait=a.wait-dt
+  local fields=self.state.records[light]
+  local record=fields and fields.ExposureCompensation
+  if record and not self.state.tweens[record] and record.last==nil then self.adapt=nil; return end
+  if not record and light.ExposureCompensation~=a.last then self.adapt=nil; return end
+  a.last=light.ExposureCompensation
+  return
+ end
+ if light.ExposureCompensation~=a.last then self.adapt=nil; return end
+ local camera=self.s.Workspace.CurrentCamera
+ if not camera then return end
+ local v=self.config.lighting
+ a.timer=a.timer-dt
+ if a.timer<=0 then
+  a.timer=0.20
+  local character=self.s.Players.LocalPlayer.Character
+  if not a.initialized or character~=a.character then
+   a.params.FilterDescendantsInstances=character and {self.folder,character} or {self.folder}
+   a.character=character; a.initialized=true
+  end
+  local blocked=0
+  for i,ray in ipairs(probes) do
+   local hit=self.s.Workspace:Raycast(camera.CFrame.Position,ray,a.params)
+   local part=hit and hit.Instance
+   if part and (part:IsA('Terrain') or (part:IsA('BasePart') and part.Transparency<0.7)) then
+    blocked=blocked+1
+   elseif i==1 then break end
+  end
+  a.target=v.InteriorLift*math.clamp((blocked-2)/3,0,1)
+ end
+ a.offset=a.offset+(a.target-a.offset)*(1-math.exp(-dt*v.AdaptSpeed))
+ if math.abs(a.target-a.offset)<0.002 then a.offset=a.target end
+ local nextValue=math.clamp(v.ExposureCompensation+a.offset,-3,3)
+ if math.abs(nextValue-a.last)>0.002 or a.offset==a.target and a.settled~=nextValue then
+  self:write('lighting',light,'ExposureCompensation',nextValue)
+  a.last=light.ExposureCompensation
+  a.settled=a.offset==a.target and nextValue or nil
+ end
+end
 function Scene:step(dt)
  self.state:step(dt)
  if not self.active then return end
+ if self.adapt then self:stepExposure(dt) end
  if self.focusConfig then self:stepFocus(dt) end
+ local horizon=self.horizon
+ if horizon and horizon.state=='building' and self.nodes.sky and self.nodes.sky.Parent then
+  Horizon.step(horizon,self.nodes.sky)
+  if horizon.state=='fallback' then
+   for i,face in ipairs(skyFaces) do self.nodes.sky['Skybox'..face]=defaultFaces[i] end
+  end
+ end
  local sky=self.skySelection
  if sky and sky.state=='loading' then
   sky.elapsed=sky.elapsed+dt
@@ -534,6 +611,7 @@ function Scene:step(dt)
  end
 end
 function Scene:stop()
+ self:clearHorizon(); self.adapt=nil
  self.cameraManaged=false; self.fovCamera=nil
  self.focusConfig=nil; self.focusCamera=nil; self.focusTarget=nil; self.focusParams=nil; self.focusCharacter=nil; self.focusFilterSet=false
  self.active=false; self.blurConfig=nil; self.motionCamera=nil; self.motionFrame=nil; self.motionBlur=0; self.queue={}; self.urgent={}; self.pending={}; self.head=1; self.urgentHead=1; self.refreshRequested=false; self.wetBucket=-1
