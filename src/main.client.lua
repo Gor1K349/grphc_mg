@@ -27,15 +27,15 @@ if previous then
 end
 local legacyStorage=(Presets.storagePath:gsub('%.json$','_JJS_Cinematic_Test.json'))
 local prefix=Presets.featured and 'VXNQR_VisualStudio_Classic_JJS_' or 'VXNQR_VisualStudio_Current_JJS_'
-local testStorage=prefix..'121.json'
+local testStorage=prefix..'122.json'
 local app={services=services,config=Config.new(services.HttpService,testStorage),current=Schema.defaults(),history={},enabled=false,dead=false,name='Custom',description='',gesture=false,dirty=false,faults={},blocked={}}
 -- Optional executor file helpers only; no filesystem access is required to run.
 local storageRead=type(readfile)=='function' and readfile or nil
 local storageWrite=type(writefile)=='function' and writefile or nil
-local priorStorage=prefix..'120.json'
 local loaded=app.config:load(storageRead)
-if not loaded and storageRead then
- local prior=Config.new(services.HttpService,priorStorage)
+for _,version in ipairs({'121','120'}) do
+ if loaded or not storageRead then break end
+ local prior=Config.new(services.HttpService,prefix..version..'.json')
  if prior:load(storageRead) then
   prior.path=app.config.path; app.config=prior; loaded=true
  end
@@ -79,6 +79,7 @@ function app:effective()
   if not copied then out={}; for key,value in pairs(self.current) do out[key]=value end; copied=true end
   out[id]=Schema.clone(values); for _,key in ipairs(fields) do out[id][key]=false end
  end
+ mask('hdr',{'Enabled'},self.hdrActive)
  mask('timeline',{'Enabled'},self.timeActive); mask('dynamics',{'Enabled'},self.dynamicActive)
  mask('fog',{'Enabled','DistanceEnabled'},self.spatialActive)
  for _,id in ipairs({'weather','weather2','weather3'}) do mask(id,{'Enabled'},self.spatialActive) end
@@ -87,8 +88,10 @@ function app:effective()
  return out
 end
 function app:activate(category,immediate)
+ self:cancelLampTest()
  if not category or category=='shadows' then self.shadowCompareOriginal=false end
  local wasEnabled=self.enabled; self.enabled=true
+ if not category then self.hdrActive=self.current.hdr.Enabled end
  if not category or category=='timeline' then self.timeActive=true end
  if not category or category=='dynamics' then self.dynamicActive=true end
  if not category or category=='fog' or category=='weather' or category=='weather2' or category=='weather3' then self.spatialActive=true end
@@ -96,6 +99,7 @@ function app:activate(category,immediate)
  if not category or category=='rays' then self.raysActive=true end
  local runtime=self:effective()
  self.scene:apply(runtime,category,immediate)
+ self.ui:syncHDR()
  if not category or category=='shadows' then
   self.projection.scan=0; self.projection.update=0
   if not runtime.shadows.Projected or not runtime.shadows.Enabled then self.projection:clear() end
@@ -142,6 +146,14 @@ function app:edit(group,key,value,immediate)
  end
  return true
 end
+function app:toggleHDR(mode)
+ if not self.enabled or not self.hdrActive or not self.current.hdr.Enabled then return end
+ local nextConfig=Schema.clone(self.current)
+ if not Schema.toggleHDR(nextConfig,mode) then return end
+ self:snapshot()
+ self.current=nextConfig
+ self:activate('hdr',true)
+end
 function app:replace(config,name,description)
  local clean,err=Schema.validate(config); if not clean then self.ui:status(err); return false end
  self:snapshot(); self.current=clean; self.name=name or 'Custom'; self.description=description or ''; self:activate(); return true
@@ -173,7 +185,7 @@ function app:requestLampShadows()
  return 'Клиент оставил '..self.scene:styleName()..'. Для Soft доступны проекции.'
 end
 local function carryStyle(c,previous)
- for _,key in ipairs({'RequestRealistic','Projected','ProjectionStrength'}) do c.shadows[key]=previous.shadows[key] end
+ for _,key in ipairs({'RequestRealistic','Projected','ProjectionStrength','CullLampShadows'}) do c.shadows[key]=previous.shadows[key] end
 end
 function app:selectSky(values)
  local sky=Schema.clone(values)
@@ -187,6 +199,9 @@ function app:art(name)
  local selected=self.current.sky.KeepOnPreset and self.current.sky or self.config.skies[name]
  c.sky=Presets.skyFor(preset,selected)
  carryStyle(c,self.current)
+ if c.hdr.Enabled and self.current.shadows.Enabled then
+  c.shadows.Artificial=self.current.shadows.Artificial
+ end
  c.settings=Schema.clone(self.current.settings); c.performance=Schema.clone(self.current.performance)
  self:replace(c,preset.name,preset.description)
 end
@@ -212,6 +227,7 @@ function app:applyScene(name)
  if not preset then return end
  self:snapshot()
  local c=Schema.clone(self.current)
+ self.hdrActive=false; c.hdr=Schema.defaults().hdr
  for _,id in ipairs(sceneGroups) do c[id]=Schema.clone(preset.config[id]) end
  carryStyle(c,self.current)
  local selected=self.current.sky.KeepOnPreset and self.current.sky or self.config.skies[name]
@@ -220,6 +236,7 @@ function app:applyScene(name)
  for _,id in ipairs(sceneGroups) do self:activate(id) end
 end
 function app:compareShadows()
+ self:cancelLampTest()
  if not self.enabled or not self.current.shadows.GradeShadows then
   return false,'Сначала включи заполнение теней или примени HDR Contrast'
  end
@@ -229,6 +246,26 @@ function app:compareShadows()
  self.timeline:configure(runtime,'shadows')
  return true,self.shadowCompareOriginal and 'A · коррекция теней выключена для сравнения' or 'B · коррекция теней включена'
 end
+function app:cancelLampTest()
+ if not self.frameMeasurement or not self.frameMeasurement.lamp then return end
+ self.frameMeasurement=nil
+ self.lampResult='Замер прерван. Для сравнения сохрани ракурс и настройки.'
+ self.ui:status(self.lampResult)
+end
+function app:measureLamps()
+ if self.frameMeasurement then return false,'Замер уже идёт' end
+ local camera=services.Workspace.CurrentCamera
+ if not camera or not self.enabled or self.scene:styleName()~='Realistic' or not services.Lighting.GlobalShadows then
+  return false,'Сначала включи тени ламп · Realistic'
+ end
+ if not self.current.shadows.CullLampShadows then return false,'Включи «Тени ламп только в зоне обзора»' end
+ if self.scene.visibility.count==0 then return false,'Нет подходящих стационарных ламп для сравнения' end
+ if self.scene.queue[self.scene.head] or self.scene.urgent[self.scene.urgentHead] then return false,'Дождись окончания обработки карты' end
+ self.frameMeasurement={lamp=true,elapsed=0,warmup=1,samples={},camera=camera,frame=camera.CFrame,fov=camera.FieldOfView}
+ self.scene.visibility:update(nil)
+ self.lampResult='A · все тени. Не двигай камеру 12 секунд.'
+ return true,self.lampResult
+end
 function app:measureFrames()
  if self.frameMeasurement then return false,'Замер уже идёт' end
  self.frameMeasurement={elapsed=0,samples={},name=self.enabled and self.name or 'Original'}
@@ -237,11 +274,34 @@ end
 function app:recordFrame(dt)
  local measurement=self.frameMeasurement
  if not measurement then return end
+ if measurement.lamp then
+  local camera=services.Workspace.CurrentCamera
+  if camera~=measurement.camera or camera.FieldOfView~=measurement.fov
+   or (camera.CFrame.Position-measurement.frame.Position).Magnitude>1
+   or camera.CFrame.LookVector:Dot(measurement.frame.LookVector)<0.999
+   or self.scene:styleName()~='Realistic' or self.blocked.LampVisibility
+   or self.scene.visibility.count==0 or not services.Lighting.GlobalShadows then
+   self:cancelLampTest(); return
+  end
+  if measurement.warmup>0 then measurement.warmup=measurement.warmup-dt; return end
+ end
  measurement.elapsed=measurement.elapsed+dt
  local samples=measurement.samples
  samples[#samples+1]=dt
- if measurement.elapsed<10 then return end
+ if measurement.elapsed<(measurement.lamp and 5 or 10) then return end
  table.sort(samples)
+ if measurement.lamp then
+  local result=string.format('%.1f FPS · p95 %.1f мс',#samples/measurement.elapsed,1000*samples[math.ceil(#samples*0.95)])
+  if not measurement.baseline then
+   measurement.baseline=result; measurement.elapsed=0; measurement.warmup=1; measurement.samples={}
+   self.lampResult='B · оптимизация включена. Ещё 6 секунд.'
+  else
+   self.lampResult='Все лампы · '..measurement.baseline..'\nС оптимизацией · '..result
+   self.frameMeasurement=nil
+  end
+  self.ui:status(self.lampResult)
+  return
+ end
  self.lastFrameMeasurement=string.format('%s · %.1f FPS · p95 %.1f мс · %d кадров',measurement.name,#samples/measurement.elapsed,1000*samples[math.ceil(#samples*0.95)],#samples)
  self.frameMeasurement=nil
  self.ui:status(self.lastFrameMeasurement)
@@ -249,7 +309,8 @@ end
 function app:diagnostics() return Diagnostics.report(self) end
 function app:reset(category) self:merge(category,Schema.defaults()[category]) end
 function app:disable()
- self.enabled=false; self.shadowCompareOriginal=false; self.timeActive=false; self.dynamicActive=false; self.spatialActive=false; self.emissionActive=false; self.raysActive=false; self.projection:clear(); self.rays:clear(); self.emission:clear(); self.spatial:clear(); self.cinematic:clear(); self.scene:stop(); self.dirty=true
+ self:cancelLampTest()
+ self.enabled=false; self.hdrActive=false; self.shadowCompareOriginal=false; self.timeActive=false; self.dynamicActive=false; self.spatialActive=false; self.emissionActive=false; self.raysActive=false; self.projection:clear(); self.rays:clear(); self.emission:clear(); self.spatial:clear(); self.cinematic:clear(); self.scene:stop(); self.ui:syncHDR(); self.dirty=true
 end
 function app:toggle() if self.enabled then self:disable() else self:activate() end end
 function app:undo()
@@ -286,7 +347,17 @@ end
 local shutdown=Instance.new('BindableFunction'); shutdown.Name='Shutdown'; shutdown.OnInvoke=function() app:quit(); return true end; shutdown.Parent=app.ui.gui
 app:activate()
 services.RunService:BindToRenderStep('VES_CameraEffects',Enum.RenderPriority.Camera.Value+1,function(dt)
- if app.dead or app.blocked.MotionBlur or not app.scene.blurConfig or not app.scene.blurConfig.MotionBlur then return end
+ if app.dead then return end
+ local visibility=app.scene.visibility
+ local measuring=app.frameMeasurement
+ if visibility.count>0 and not app.blocked.LampVisibility and not (measuring and measuring.lamp and not measuring.baseline) then
+  local success,reason=pcall(visibility.update,visibility,services.Workspace.CurrentCamera)
+  if not success then
+   app.blocked.LampVisibility=true; app.faults.LampVisibility=tostring(reason)
+   visibility:clear(true)
+  end
+ end
+ if app.blocked.MotionBlur or not app.scene.blurConfig or not app.scene.blurConfig.MotionBlur then return end
  local good,why=pcall(app.scene.stepMotion,app.scene,dt)
  if not good then app.blocked.MotionBlur=true; app.faults.MotionBlur=tostring(why) end
 end)

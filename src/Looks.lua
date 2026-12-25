@@ -23,7 +23,10 @@ function Looks.hdr()
  cfg.grading.Contrast=0.21; cfg.grading.Saturation=0.17; cfg.grading.TintColor={255,250,240}
  cfg.post.BloomIntensity=0.58; cfg.post.BloomSize=29; cfg.post.BloomThreshold=1.12
  cfg.post.SunIntensity=0.075
- return {name='HDR Contrast',description='Тёплое солнце, холодные насыщенные тени и свечение ярких участков.',config=cfg}
+ cfg.hdr.Enabled=true
+ Schema.toggleHDR(cfg,'Protect')
+ Schema.toggleHDR(cfg,'Clear')
+ return {name='HDR Contrast',description='Глубокие холодные тени. Яркость белого и свечение переключаются отдельно под поиском.',config=cfg}
 end
 
 local filterRecipes={

@@ -39,6 +39,7 @@ function UI.new(app)
  end
  self.find=make('TextBox',{PlaceholderText='Поиск по настройкам…',Text='',ClearTextOnFocus=false,TextColor3=colors.text,PlaceholderColor3=colors.muted,Font=Enum.Font.Gotham,TextSize=13,BackgroundColor3=colors.field,Position=UDim2.fromOffset(235,72),Size=UDim2.new(1,-255,0,36)},self.window); round(self.find)
  self.body=make('ScrollingFrame',{Position=UDim2.fromOffset(235,120),Size=UDim2.new(1,-255,1,-177),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=4,ScrollBarImageColor3=colors.accent,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y},self.window)
+ self:createHDR()
  self.layout=make('UIListLayout',{Padding=UDim.new(0,9),SortOrder=Enum.SortOrder.LayoutOrder},self.body)
  make('UIPadding',{PaddingRight=UDim.new(0,8),PaddingBottom=UDim.new(0,18)},self.body)
  self.footer=label(self.window,'Готово · RightShift — скрыть / показать',12); self.footer.Position=UDim2.new(0,18,1,-42); self.footer.Size=UDim2.new(1,-180,0,30); self.footer.TextColor3=colors.muted
@@ -88,6 +89,44 @@ function UI:button(parent,text,fn,page)
  self:connect(b.MouseLeave,function() if b.Parent then self.app.services.TweenService:Create(b,TweenInfo.new(0.12),{BackgroundColor3=b:GetAttribute('RestColor') or colors.field}):Play() end end,page)
  return b
 end
+function UI:createHDR()
+ local panel=make('Frame',{Name='HDRContrast',Visible=false,BackgroundColor3=colors.panel,BorderSizePixel=0},self.window)
+ round(panel)
+ self.hdrPanel=panel
+ local title=label(panel,'HDR Contrast',12)
+ title.Position=UDim2.fromOffset(10,5); title.Size=UDim2.fromOffset(100,30); title.Font=Enum.Font.GothamBold
+ self.hdrButtons={}
+ for i,item in ipairs({{'Protect','Приглушить белое'},{'Clear','Без свечения'}}) do
+  local mode,caption=item[1],item[2]
+  local button=self:button(panel,caption,function()
+   self.app:toggleHDR(mode)
+   if self.search~='' then self:show('search')
+   elseif self.tab=='lighting' or self.tab=='grading' or self.tab=='atmosphere' or self.tab=='post' then self:show(self.tab) end
+   self:status(caption..(self.app.current.hdr[mode] and ' · включено' or ' · выключено'))
+  end)
+  button.Name=mode; button.TextSize=12; button.TextWrapped=true
+  button.Position=UDim2.new((i-1)*0.5,i==1 and 110 or 55,0,5)
+  button.Size=UDim2.new(0.5,-60,0,30)
+  self.hdrButtons[mode]={button=button,caption=caption}
+ end
+end
+function UI:syncHDR()
+ local hdr=self.app.current.hdr
+ local active=self.app.enabled and self.app.hdrActive and hdr.Enabled
+ if active~=self.hdrActive then self.hdrActive=active; self:clamp() end
+ if not active then return end
+ for mode,item in pairs(self.hdrButtons) do
+  local on=hdr[mode]
+  if item.on~=on then
+   item.on=on
+   local b=item.button
+   b.Text=item.caption..(on and '  ✓' or '')
+   b.TextColor3=on and colors.bg or colors.muted
+   b.BackgroundColor3=on and colors.accent or colors.field
+   b:SetAttribute('RestColor',b.BackgroundColor3)
+  end
+ end
+end
 function UI:clearPopup()
  for _,conn in ipairs(self.popupConnections) do conn:Disconnect() end; self.popupConnections={}
  if self.popup then self.popup:Destroy(); self.popup=nil end
@@ -122,7 +161,10 @@ function UI:clamp()
  self.side.Size=UDim2.new(0,sideWidth,1,-122)
  local left=sideWidth+30
  self.find.Position=UDim2.fromOffset(left,72); self.find.Size=UDim2.new(1,-left-20,0,36)
- self.body.Position=UDim2.fromOffset(left,120); self.body.Size=UDim2.new(1,-left-20,1,-177)
+ self.hdrPanel.Visible=self.hdrActive==true and not self.minimized
+ self.hdrPanel.Position=UDim2.fromOffset(left,118); self.hdrPanel.Size=UDim2.new(1,-left-20,0,40)
+ local inset=self.hdrActive and 50 or 0
+ self.body.Position=UDim2.fromOffset(left,120+inset); self.body.Size=UDim2.new(1,-left-20,1,-177-inset)
 end
 function UI:toggleMinimize()
  self.minimized=not self.minimized
@@ -259,7 +301,7 @@ function UI:custom()
  local desc=self:input(self.body,self.app.description or '','Описание')
  local category='Все разделы'
  local choose; choose=self:button(self.body,'Импорт: '..category,function()
-  local options={'Все разделы'}; for _,id in ipairs(Schema.order) do table.insert(options,id) end
+  local options={'Все разделы'}; for _,id in ipairs(Schema.order) do if not Schema.groups[id].internal then table.insert(options,id) end end
   self:dropdown(choose,options,category,function(option) category=option; choose.Text='Импорт: '..category end)
  end,true)
  local text=self:input(self.body,'','Вставь JSON сюда',210); text.MultiLine=true; text.TextYAlignment=Enum.TextYAlignment.Top; text.TextWrapped=false; text.Font=Enum.Font.Code; text.TextSize=12
@@ -360,11 +402,11 @@ function UI:show(tab)
   self:text('Результаты поиска',22)
   local query=string.lower(self.search)
   for _,id in ipairs(Schema.order) do for _,f in ipairs(Schema.groups[id].fields) do
-   if string.find(string.lower(f.label..' '..f.key..' '..id),query,1,true) then self:row(id,f) end
+   if not Schema.groups[id].internal and string.find(string.lower(f.label..' '..f.key..' '..id),query,1,true) then self:row(id,f) end
   end end
  elseif tab=='home' then
   if Presets.featured then
-   self:text('JJS   /   Classic     1.2.1',22)
+   self:text('JJS   /   Classic     1.2.2',22)
    self:text('Выбери свет для города. '..self.app.current.settings.Hotkey..' скрывает окно. Для сравнения с игрой нажми Original.')
    if self.app.legacySession then
     self:button(self.body,'Вернуть настройки из Classic 1.1.10',function()
@@ -375,6 +417,7 @@ function UI:show(tab)
   else
   self:text(#Presets.art..' художественных пресетов и отдельное небо. Начни с Morning Serenity, затем настрой картинку под свою карту.')
   end
+  self:button(self.body,'HDR Contrast · чёткий',function() self.app:art('HDR Contrast'); self:show('home') end,true)
   self:button(self.body,'Применить Morning Serenity',function() self.app:art('Morning Serenity'); self:show('home') end,true)
   self:button(self.body,'Blue Hour · Мокрый город',function() self.app:applyWetCity(); self:show('cinematic') end,true)
   self:button(self.body,'Открыть графические пресеты',function() self:show('presets') end,true)
@@ -411,6 +454,11 @@ function UI:show(tab)
     self.app:edit('shadows','Projected',not self.app.current.shadows.Projected,true)
     self:show('shadows')
    end,true)
+   self:button(self.body,'Сравнить FPS теней · 12 секунд',function()
+    local _,message=self.app:measureLamps()
+    self:status(message); self:updateShadowReadout()
+   end,true)
+   self.lampLabel=self:text('')
    self.styleLabel=self:text('')
    self.shadowLabel=self:text('')
    self:updateShadowReadout()
@@ -651,6 +699,16 @@ function UI:updateShadowReadout()
    text=text..(app.current.shadows.Projected and ' · проекций '..app.projection.visible or ' · доступны проекции')
   end
   if self.styleLabel.Text~=text then self.styleLabel.Text=text end
+ end
+ if self.lampLabel and self.lampLabel.Parent then
+  local v=app.scene.visibility
+  local info=''
+  if app.enabled and app.scene.nativeCull then
+   info=string.format('Вне кадра · приостановлены тени %d из %d ламп',v.culled,v.count)
+  elseif not app.current.shadows.CullLampShadows then info='Оптимизация теней выключена' end
+  self.lampLabel.Visible=info~='' or app.lampResult~=nil
+  if app.lampResult then info=info..'\n'..app.lampResult end
+  if self.lampLabel.Text~=info then self.lampLabel.Text=info end
  end
  local effect=app.scene.nodes.shadowContrast
  local function rgb(c)

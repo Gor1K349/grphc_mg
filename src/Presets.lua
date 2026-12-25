@@ -1,7 +1,7 @@
 local Schema=require(script.Parent.Schema)
 local CityLooks=require(script.Parent.CityLooks)
 local Looks=require(script.Parent.Looks)
-local P={title='VISUAL STUDIO CLASSIC  /  1.2.1',storagePath='VXNQR_VisualStudio_Classic_v1.json',art={},skies={},profiles={
+local P={title='VISUAL STUDIO CLASSIC  /  1.2.2',storagePath='VXNQR_VisualStudio_Classic_v1.json',art={},skies={},profiles={
  ['Maximum Visual Quality']={ParticleBudget=3000,UpdateHz=12,WorldBatch=200},
  Ultra={ParticleBudget=1800,UpdateHz=10,WorldBatch=160},High={ParticleBudget=1200,UpdateHz=8,WorldBatch=120},
  Balanced={ParticleBudget=700,UpdateHz=6,WorldBatch=90},Performance={ParticleBudget=300,UpdateHz=4,WorldBatch=60}}}

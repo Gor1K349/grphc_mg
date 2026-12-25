@@ -39,6 +39,7 @@ n(g,'Brightness','Общая интенсивность',1,0,3); n(g,'Range','О
 g=group('shadows','Тени','Качество и расстояние теней определяет движок. CastShadow требует обработки объектов; включай категории при необходимости.')
 b(g,'Enabled','Управлять глобальными тенями',true); b(g,'GlobalShadows','Солнечные тени',true)
 b(g,'RequestRealistic','Запрашивать Realistic для теней ламп',false,'Меняет стиль всей сцены, если клиент разрешает. Режим игры вернётся при отключении.')
+b(g,'CullLampShadows','Тени ламп только в зоне обзора',true,'Realistic · учитывает радиус света и запас по краям кадра. Движущиеся источники и исходные тени игры сохраняются.')
 b(g,'Projected','Проекции от ламп в режиме Soft',false,'Локальная имитация на плоских поверхностях. Работает отдельно от нативных теней.')
 n(g,'ProjectionStrength','Плотность проекций',0.42,0,0.85)
 n(g,'ShadowSoftness','Мягкость',0.4,0,1)
@@ -202,6 +203,36 @@ e(g,'From','Первый образ','Morning Serenity',{'Morning Serenity'}); e
 n(g,'Minutes','Длительность одного перехода, минут',3,0.1,60); b(g,'PingPong','Переход туда / обратно',true)
 b(g,'Lighting','Менять освещение',true); b(g,'Sky','Переключать небо',true); b(g,'Weather','Менять погоду',true)
 n(g,'UpdateHz','Обновление динамического образа, Гц',3,1,6,1)
+-- Only the inactive values live here. The regular sliders always edit the active look.
+g=group('hdr','HDR Contrast')
+g.internal=true
+b(g,'Enabled','HDR Contrast',false)
+local switches={
+ Protect={{'lighting','Brightness',2.05},{'lighting','ExposureCompensation',-0.32},
+  {'lighting','EnvironmentSpecularScale',0.56},{'grading','Contrast',0.065}},
+ Clear={{'atmosphere','Glare',0},{'post','Bloom',false},{'post','SunRays',false},
+  {'post','Blur',false},{'post','MotionBlur',false},{'post','DOF',false},{'post','LensFlare',false}}
+}
+for _,mode in ipairs({'Protect','Clear'}) do
+ b(g,mode,mode,false)
+ for _,item in ipairs(switches[mode]) do
+  for _,source in ipairs(S.groups[item[1]].fields) do
+   if source.key==item[2] then
+    field(g,source.key,source.label,source.kind,item[3],source.min,source.max,source.step)
+    break
+   end
+  end
+ end
+end
+function S.toggleHDR(cfg,mode)
+ if not cfg.hdr.Enabled or not switches[mode] then return false end
+ for _,item in ipairs(switches[mode]) do
+  local group,key=cfg[item[1]],item[2]
+  group[key],cfg.hdr[key]=cfg.hdr[key],group[key]
+ end
+ cfg.hdr[mode]=not cfg.hdr[mode]
+ return true
+end
 function S.defaults()
  local out={}
  for _,id in ipairs(S.order) do out[id]={}; for _,f in ipairs(S.groups[id].fields) do
@@ -250,6 +281,11 @@ function S.validate(input)
    out[id][key]=S.clone(v)
   end
  end
+ -- Recognize the original recipe in an older save without changing its appearance.
+ if not input.hdr and out.lighting.ClockTime==15.25 and out.lighting.Brightness==2.75
+  and out.lighting.ExposureCompensation==0.12 and out.grading.Contrast==0.21
+  and out.post.BloomIntensity==0.58 and out.post.BloomSize==29 and out.post.BloomThreshold==1.12
+  and out.shadows.GradeShadows and out.shadows.Depth==0.54 then out.hdr.Enabled=true end
  if out.fog.MinAltitude>out.fog.MaxAltitude then return nil,'Минимальная высота больше максимальной' end
  if out.timeline.RangeLoop and math.abs(out.timeline.RangeEnd-out.timeline.RangeStart)<1/120 then return nil,'Начало и конец промежутка должны различаться' end
  if out.fog.FogEnd<=out.fog.FogStart then return nil,'FogEnd должен быть больше FogStart' end

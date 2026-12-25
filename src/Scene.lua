@@ -1,5 +1,6 @@
 local Schema=require(script.Parent.Schema)
 local State=require(script.Parent.State)
+local Lamp=require(script.Parent.Lamp)
 local Horizon=require(script.Parent.Horizon)
 local Scene={}; Scene.__index=Scene
 local function rgb(v) return Color3.fromRGB(v[1],v[2],v[3]) end
@@ -27,6 +28,7 @@ function Scene:enqueueSet(index,wetOnly)
 end
 function Scene.new(services)
  local self=setmetatable({s=services,state=State.new(),groups={},created={},nodes={},connections={},queue={},pending={},head=1,urgent={},urgentHead=1,index={},parts={},worldEffects={},lightsByType={PointLight={},SpotLight={},SurfaceLight={}},emissiveIndex={},lightIndex={},wetLevel=0,wetBucket=-1,active=false,config=nil,managedLights={}},Scene)
+ self.visibility=Lamp.visibility(self)
  self.folder=Instance.new('Folder'); self.folder.Name='VXNQR_VisualStudio_Decor'; self.folder:SetAttribute('VisualStudioOwned',true); self.folder.Parent=services.Workspace
  local function track(o)
   if o:IsDescendantOf(self.folder) then return end
@@ -48,6 +50,7 @@ function Scene.new(services)
   if not self.index[o] and not self.emissiveIndex[o] and not self.lightIndex[o] and not self.state.records[o] then return end
   self.index[o]=nil; self.parts[o]=nil; self.worldEffects[o]=nil; self.emissiveIndex[o]=nil; self.lightIndex[o]=nil
   local lights=self.lightsByType[o.ClassName]; if lights then lights[o]=nil end
+  self.visibility:remove(o,false)
   self.state:releaseObject(o)
   for _,g in pairs(self.groups) do g[o]=nil end
  end))
@@ -105,7 +108,9 @@ function Scene:suppress(o)
  if not self.postManaged or self.created[o] or o:GetAttribute('VisualStudioOwned') or not o:IsA('PostEffect') then return end
  local class=o.ClassName; local c=self.config
  local replace=c.settings.ReplacePost
- local wanted=(class=='ColorCorrectionEffect' and c.grading.Enabled) or
+ local clean=c.hdr.Enabled and c.hdr.Clear
+ local wanted=(clean and (class=='BloomEffect' or class=='SunRaysEffect' or class=='BlurEffect' or class=='DepthOfFieldEffect')) or
+  (class=='ColorCorrectionEffect' and c.grading.Enabled) or
   (class=='ColorGradingEffect' and c.grading.Tonemapping) or
   (class=='BloomEffect' and c.post.Bloom) or (class=='SunRaysEffect' and c.post.SunRays) or
   (class=='DepthOfFieldEffect' and c.post.DOF) or (class=='BlurEffect' and (c.post.Blur or c.post.MotionBlur))
@@ -137,6 +142,8 @@ function Scene:world(o,wetOnly)
  if o:IsA('Light') then
   local managed=self.managedLights[o.ClassName]
   local artificial=self.shadowManaged and c.shadows.Enabled and c.shadows.Artificial
+  local cull=artificial and self.nativeCull
+  if not cull then self.visibility:remove(o,false) end
   if not managed and not artificial then self.state:release(o,'Shadows'); return end
   local g=c[o.ClassName]
   if g and ((managed and (g.Enabled or c.lightGlobal.Enabled)) or artificial) then
@@ -151,7 +158,10 @@ function Scene:world(o,wetOnly)
    else
     for _,key in ipairs({'Brightness','Range','Color','Angle'}) do self.state:release(o,key) end
    end
-   if artificial or (managed and g.Enabled) then self:write('lampShadows',o,'Shadows',artificial or g.Shadows)
+   if artificial or (managed and g.Enabled) then
+    local entry=self.visibility.entries[o]
+    if not entry or not entry.off then self:write('lampShadows',o,'Shadows',artificial or g.Shadows) end
+    if cull then self.visibility:track(o) end
    else self.state:release(o,'Shadows') end
   else self.state:releaseObject(o) end
  elseif o:IsA('BasePart') and o~=self.s.Workspace.Terrain then
@@ -164,7 +174,15 @@ function Scene:world(o,wetOnly)
   if wetOnly and not wetMaterials[material] then
    if not (oldReflection and oldReflection[o]) and not (oldColor and oldColor[o]) then return end
   end
-  if not casters and not surfaces then return end
+  if not surfaces then
+   if not casters then return end
+   -- Neither ancestor classification nor a property signal is needed in the common case.
+   if shadow.Characters and shadow.Environment then
+    if not o.CastShadow then self:write('cast',o,'CastShadow',true) end
+    return
+   end
+   if o.CastShadow and not (self.groups.cast and self.groups.cast[o]) then return end
+  end
   local model=o:FindFirstAncestorOfClass('Model'); local character=false
   while model do
    if model:FindFirstChildOfClass('Humanoid') then character=true; break end
@@ -360,16 +378,32 @@ function Scene:apply(c,category,immediate)
  local old=self.config
  local oldShadows=old and old.shadows
  local s=c.shadows
+ local hadShadows,oldCull=self.shadowManaged,self.nativeCull
  local recalculateCasters=not self.shadowManaged or not oldShadows
-  or oldShadows.Enabled~=s.Enabled or oldShadows.Artificial~=s.Artificial
+  or oldShadows.Enabled~=s.Enabled
   or oldShadows.Characters~=s.Characters or oldShadows.Environment~=s.Environment
  self.config=c; self.active=true
  local L=self.s.Lighting; local T=self.s.Workspace.Terrain
  local sec=not immediate and c.settings.Smooth and c.settings.Transition or 0
  local function wants(id) return not category or category==id end
+ if category=='hdr' then
+  if self.lightingManaged and c.lighting.Enabled then
+   self:write('lighting',L,'Brightness',c.lighting.Brightness)
+   self:write('lighting',L,'ExposureCompensation',c.lighting.ExposureCompensation)
+   if self.adapt then self.adapt.offset=0; self.adapt.last=L.ExposureCompensation end
+   self:composeSpecular(c,0)
+  end
+  local atmosphere=self.nodes.atmosphere
+  if c.atmosphere.Enabled and not self.fogManaged and atmosphere and atmosphere.Parent==L then
+   self:write('atmosphere',atmosphere,'Glare',c.atmosphere.Glare)
+  end
+ end
  if wants('lighting') then self.lightingManaged=c.lighting.Enabled end
  if wants('camera') then self.cameraManaged=c.camera.Enabled; self:applyFieldOfView() end
- if wants('shadows') then self.shadowManaged=true; self:syncStyle(s) end
+ if wants('shadows') then
+  self.shadowManaged=true; self:syncStyle(s)
+  self.nativeCull=s.Enabled and s.Artificial and s.CullLampShadows and self:styleName()=='Realistic'
+ end
  if wants('reflection') then self.reflectionManaged=true end
  if wants('environment') then self.environmentManaged=true end
  for _,id in ipairs(lightTypes) do if wants(id) or wants('lightGlobal') then self.managedLights[id]=true end end
@@ -396,7 +430,9 @@ function Scene:apply(c,category,immediate)
   if c.shadows.Enabled then self:write('shadows',L,'GlobalShadows',c.shadows.GlobalShadows); self:write('shadows',L,'ShadowSoftness',c.shadows.ShadowSoftness,sec)
   else self:release('shadows'); self:release('cast') end
   if not c.shadows.Enabled or (not c.shadows.Characters and not c.shadows.Environment) then self:release('cast') end
-  if not c.shadows.Enabled or not c.shadows.Artificial then self:release('lampShadows') end
+  if not s.Enabled or not s.Artificial then
+   self.visibility:clear(false); self:release('lampShadows')
+  elseif not self.nativeCull then self.visibility:clear(true) end
  end
  if wants('atmosphere') or wants('fog') then
   self.fogManaged=c.fog.DistanceEnabled
@@ -423,7 +459,7 @@ function Scene:apply(c,category,immediate)
    if o then self:write('clouds',o,'Enabled',v.Visible); self:write('clouds',o,'Cover',v.Cover,sec); self:write('clouds',o,'Density',v.Density,sec); self:write('clouds',o,'Color',rgb(v.Color),sec) end
   else self:release('clouds'); local o=self.nodes.clouds; if o and self.created[o] then o:Destroy(); self.created[o]=nil; self.nodes.clouds=nil end end
  end
- if wants('grading') or wants('post') then
+ if category=='hdr' or wants('grading') or wants('post') then
   self.postManaged=true
   local v=c.grading; local p=c.post
   local hadFocus=self.focusConfig~=nil
@@ -456,8 +492,8 @@ function Scene:apply(c,category,immediate)
    if o then self:write('post',o,'Enabled',true); local ok,value=pcall(function() return Enum.TonemapperPreset[v.TonemapperPreset] end); if ok then self:write('post',o,'TonemapperPreset',value) end end
   elseif self.nodes.tonemap then self:write('post',self.nodes.tonemap,'Enabled',false) end
  end
- if wants('grading') or wants('post') or wants('settings') then
-  local signature=table.concat({tostring(c.settings.ReplacePost),tostring(c.grading.Enabled),tostring(c.grading.Tonemapping),tostring(c.post.Bloom),tostring(c.post.SunRays),tostring(c.post.DOF),tostring(c.post.Blur or c.post.MotionBlur)},':')
+ if category=='hdr' or wants('grading') or wants('post') or wants('settings') then
+  local signature=table.concat({tostring(c.hdr.Enabled and c.hdr.Clear),tostring(c.settings.ReplacePost),tostring(c.grading.Enabled),tostring(c.grading.Tonemapping),tostring(c.post.Bloom),tostring(c.post.SunRays),tostring(c.post.DOF),tostring(c.post.Blur or c.post.MotionBlur)},':')
   if signature~=self.suppressSignature then
    self.suppressSignature=signature; self:release('suppress')
    for _,o in ipairs(L:GetChildren()) do self:suppress(o) end
@@ -469,8 +505,9 @@ function Scene:apply(c,category,immediate)
   else self:release('water') end
  end
  for _,id in ipairs({'PointLight','SpotLight','SurfaceLight','reflection','environment'}) do if wants(id) and not c[id].Enabled then self:release(id) end end
- local artificialChanged=wants('shadows') and (not oldShadows or oldShadows.Enabled~=s.Enabled or oldShadows.Artificial~=s.Artificial)
- if (wants('shadows') and (not category or recalculateCasters) and s.Enabled and (s.Characters or s.Environment)) or
+ local artificialChanged=wants('shadows') and (not hadShadows or not oldShadows or oldCull~=self.nativeCull
+  or oldShadows.Enabled~=s.Enabled or oldShadows.Artificial~=s.Artificial)
+ if (wants('shadows') and recalculateCasters and s.Enabled and (s.Characters or s.Environment)) or
   (wants('reflection') and (c.reflection.Enabled or (old and old.reflection.Enabled))) or
   (wants('environment') and (c.environment.Enabled or (old and old.environment.Enabled))) then
   self:enqueueSet(self.parts)
@@ -635,6 +672,7 @@ function Scene:step(dt)
  end
 end
 function Scene:stop()
+ self.visibility:clear(false); self.nativeCull=false
  self.styleRequested=nil; self.styleError=nil
  self:clearHorizon(); self.adapt=nil
  self.cameraManaged=false; self.fovCamera=nil

@@ -377,11 +377,11 @@ app6:quit()
 print('PASS weather geometry, sky loading and screen effects; '..checks..' total assertions')
 
 local current=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Current.luau'))()
-check(current.config.path=='VXNQR_VisualStudio_Current_JJS_121.json','Current uses an isolated test save')
+check(current.config.path=='VXNQR_VisualStudio_Current_JJS_122.json','Current uses an isolated test save')
 current:art('Melancholic Blue')
 check(current.current.lighting.ClockTime==15.78 and current.current.fog.Enabled,'Current applies the modified Melancholic Blue')
 local classic=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
-check(current.dead and classic.config.path=='VXNQR_VisualStudio_Classic_JJS_121.json','loading Classic replaces Current and uses separate saves')
+check(current.dead and classic.config.path=='VXNQR_VisualStudio_Classic_JJS_122.json','loading Classic replaces Current and uses separate saves')
 classic:art('Melancholic Blue')
 check(classic.current.lighting.ClockTime==16.9 and not classic.current.fog.Enabled,'Classic applies the original Melancholic Blue')
 classic:quit()
@@ -389,7 +389,7 @@ print('PASS standalone editions and isolated saves; '..checks..' total assertion
 
 local saves=0
 writefile=function(path)
- check(path=='VXNQR_VisualStudio_Classic_JJS_121.json','Classic autosave path')
+ check(path=='VXNQR_VisualStudio_Classic_JJS_122.json','Classic autosave path')
  saves=saves+1
 end
 local autosave=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
@@ -725,7 +725,7 @@ do
  a:edit('sky','SkyboxFt','125')
  check(a.current.sky.Horizon=='Off' and not a.scene.horizon,'manual textures take priority')
  a:quit()
- check(savedPath=='VXNQR_VisualStudio_Classic_JJS_121.json','never write the old session')
+ check(savedPath=='VXNQR_VisualStudio_Classic_JJS_122.json','never write the old session')
  readfile=nil; writefile=nil
 end
 print('PASS city looks, sky seams, memory fallback, exposure, ripples, camera and saves; '..checks..' total assertions')
@@ -866,7 +866,152 @@ do
  writefile=function(path) target=path end
  local a=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
  check(a.current.sky.Horizon=='Slate' and a.current.cinematic.Ripples,'1.2 session imported')
- a:quit(); check(target=='VXNQR_VisualStudio_Classic_JJS_121.json','preserve 1.2 file on disk')
+ a:quit(); check(target=='VXNQR_VisualStudio_Classic_JJS_122.json','preserve 1.2 file on disk')
  readfile=nil; writefile=nil
 end
 print('PASS lamp style, denied writes, projection, occlusion, streaming, stable lighting and migration; '..checks..' total assertions')
+do
+ local style=lighting.LightingStyle
+ local originalBloom=Instance.new('BloomEffect'); originalBloom.Parent=lighting
+ local originalBlur=Instance.new('BlurEffect'); originalBlur.Parent=services.Workspace.CurrentCamera
+ local a=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
+ a:edit('settings','Smooth',false)
+ a.ui:show('shadows')
+ control(a.ui.body,'Настроить только тени · HDR Contrast').Activated:Fire()
+ check(not a.ui.hdrPanel.Visible,'shadow-only preset leaves HDR controls hidden')
+ a:requestLampShadows()
+ control(a.ui.body,'Применить весь пресет · HDR Contrast').Activated:Fire()
+ local ui=a.ui
+ local effect=a.scene.nodes
+ local y=ui.body.AbsolutePosition.Y
+ check(ui.hdrPanel.Visible and a.current.hdr.Clear and a.current.hdr.Protect,'clean HDR strip visible on full preset')
+ check(a.current.shadows.Artificial and a.current.shadows.RequestRealistic,'lamp shadows survive full HDR')
+ check(lighting.ExposureCompensation==-0.32 and lighting.Brightness==2.05 and effect.grade.Contrast<0.1,'clean HDR reduces exposure and global contrast')
+ check(not effect.bloom.Enabled and not effect.rays.Enabled and not effect.blur.Enabled and not effect.dof.Enabled and effect.atmosphere.Glare==0,'sharp defaults')
+ check(not originalBlur.Enabled and not originalBloom.Enabled,'remove duplicate camera and world glow')
+ local late=Instance.new('DepthOfFieldEffect'); late.Parent=lighting
+ check(not late.Enabled,'late game focus effect suppressed')
+ local ambient=lighting.Ambient; local diffuse=lighting.EnvironmentDiffuseScale
+ local shadow=lighting.ShadowSoftness
+ local function switch(key) ui.hdrButtons[key].button.Activated:Fire() end
+ switch('Protect')
+ check(lighting.ExposureCompensation==0.12 and lighting.Brightness==2.75 and effect.grade.Contrast==0.21 and not effect.bloom.Enabled,'restore just the exposure bank')
+ switch('Clear')
+ check(effect.bloom.Enabled and effect.bloom.Intensity==0.58 and effect.rays.Enabled and effect.atmosphere.Glare==0.21 and originalBlur.Enabled and late.Enabled,'original HDR glow and game blur restored')
+ check(lighting.Ambient==ambient and lighting.EnvironmentDiffuseScale==diffuse and lighting.ShadowSoftness==shadow,'tone switches preserve all shadow inputs')
+ a:edit('lighting','Brightness',2.58,true); switch('Protect')
+ a:edit('lighting','ExposureCompensation',-0.51,true); switch('Protect')
+ check(lighting.Brightness==2.58 and lighting.ExposureCompensation==0.12 and effect.bloom.Enabled,'custom high values survive switching')
+ switch('Protect'); switch('Clear')
+ check(lighting.ExposureCompensation==-0.51 and not effect.bloom.Enabled,'custom clean values survive switching')
+ local doc=a.config:decode(a.config:encode(a.current,'Test'))
+ check(doc and doc.config.hdr.Brightness==2.58 and doc.config.hdr.Clear,'JSON preserves both banks')
+ check(not Schema.validate({hdr={ExposureCompensation=20}}),'reject invalid alternate settings')
+ a:undo()
+ check(not a.current.hdr.Clear and ui.hdrPanel.Visible and effect.bloom.Enabled,'undo restores the bank')
+ ui:toggleMinimize(); check(not ui.hdrPanel.Visible,'minimized strip hidden')
+ ui:toggleMinimize(); check(ui.hdrPanel.Visible and ui.body.AbsolutePosition.Y==y,'restore inset once')
+ a:toggle()
+ check(not ui.hdrPanel.Visible and originalBlur.Enabled and originalBloom.Enabled and late.Enabled,'Original restores post and hides panel')
+ a:toggle()
+ check(ui.hdrPanel.Visible and ui.body.AbsolutePosition.Y==y,'Enhanced shows active strip')
+ a:art('Morning Serenity')
+ check(not ui.hdrPanel.Visible and ui.body.AbsolutePosition.Y==y-50,'another preset frees layout space')
+ a:art('HDR Contrast'); a:disable(); a:requestLampShadows()
+ check(not ui.hdrPanel.Visible and not a.scene.postManaged,'lamp-only edit after Original keeps HDR dormant')
+ a:quit(); originalBlur:Destroy(); originalBloom:Destroy(); late:Destroy()
+ local legacy=Schema.clone(Presets.find('HDR Contrast').config)
+ Schema.toggleHDR(legacy,'Protect'); Schema.toggleHDR(legacy,'Clear'); legacy.hdr=nil
+ local json=services.HttpService:JSONEncode({version=1,last=legacy})
+ readfile=function(path) assert(path=='VXNQR_VisualStudio_Classic_JJS_121.json'); return json end
+ local target
+ writefile=function(path) target=path end
+ local b=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
+ check(b.ui.hdrPanel.Visible and not b.current.hdr.Protect and b.current.post.Bloom,'preserve previous HDR session until user switches')
+ b:toggleHDR('Protect'); check(lighting.ExposureCompensation==-0.32,'old HDR gains the alternate bank')
+ b:quit(); check(target=='VXNQR_VisualStudio_Classic_JJS_122.json','1.2.1 file kept intact')
+ readfile=nil; writefile=nil; lighting.LightingStyle=style
+end
+print('PASS independent HDR banks, layout, undo, JSON, camera effects and 1.2.1 saves; '..checks..' total assertions')
+do
+ local ws=services.Workspace; local camera=ws.CurrentCamera
+ local frame,diagonal=camera.CFrame,camera.DiagonalFieldOfView
+ local oldStyle=lighting.LightingStyle
+ camera.CFrame=CFrame.lookAt(Vector3.new(),Vector3.new(0,0,-1))
+ camera.DiagonalFieldOfView=100
+ local hosts={}
+ local function fixture(x,z,range,kind,native,dynamic)
+  local host=Instance.new('Part'); host.Position=Vector3.new(x,0,z); host.Anchored=not dynamic; host.Parent=ws
+  hosts[#hosts+1]=host
+  local light=Instance.new(kind or 'PointLight'); light.Face=Enum.NormalId.Front; light.Range=range; light.Shadows=native or false; light.Parent=host
+  return light
+ end
+ local front=fixture(0,-500,24)
+ local rear=fixture(0,200,24)
+ local side=fixture(200,-30,12,'SpotLight')
+ local big=fixture(100,-30,12,'SurfaceLight')
+ big.Parent.Size=Vector3.new(150,4,4)
+ local near=fixture(0,40,45)
+ local native=fixture(0,180,10,'PointLight',true)
+ local moving=fixture(0,180,10,'PointLight',false,true)
+ local a=assert(loadfile(ROOT..'/experiments/jjs-cinematic/Classic.luau'))()
+ a:requestLampShadows()
+ local function tick(dt)
+  services.RunService.Heartbeat:Fire(dt or 0.1); services.RunService:Render(dt or 0.1)
+ end
+ for _=1,20 do tick() end
+ local v=a.scene.visibility
+ check(front.Shadows and not rear.Shadows and not side.Shadows,'retain distant visible light and skip fully excluded volumes')
+ check(big.Shadows and near.Shadows and native.Shadows and moving.Shadows,'keep emitter extent, overlapping range, native and moving lights')
+ check(v.count==5 and v.culled==2,'index only stationary overrides')
+ local writes=0
+ local conn=rear:GetPropertyChangedSignal('Shadows'):Connect(function() writes=writes+1 end)
+ for _=1,80 do tick() end
+ check(writes==0,'no shadow toggles for a stable view')
+ camera.CFrame=CFrame.lookAt(Vector3.new(),Vector3.new(0,0,1)); tick()
+ check(writes==1 and rear.Shadows and not front.Shadows,'turn around reactivates before draw')
+ camera.CFrame=CFrame.lookAt(Vector3.new(),Vector3.new(0,0,-1)); tick()
+ camera.DiagonalFieldOfView=155; tick()
+ check(side.Shadows,'wider FOV restores lamp')
+ camera.DiagonalFieldOfView=100; tick()
+ rear.Range=230; tick(); check(rear.Shadows,'range invalidates cached bound')
+ rear.Range=24; tick(); check(not rear.Shadows,'shrinking bound')
+ rear.Parent.Position=Vector3.new(0,0,-200); rear.Parent.CFrame=CFrame.lookAt(rear.Parent.Position,Vector3.new()); tick()
+ check(rear.Shadows,'anchored fixture repositioned')
+ rear.Parent.Position=Vector3.new(0,0,200); rear.Parent.CFrame=CFrame.lookAt(rear.Parent.Position,Vector3.new()); tick()
+ rear.Parent.Anchored=false
+ check(rear.Shadows and v.count==4,'unanchored fixture returns to full shadows')
+ local late=fixture(0,240,15); tick()
+ check(not late.Shadows and v.count==5,'streamed fixture registered')
+ late:Destroy(); tick(); check(v.count==4 and v.culled==1,'removed fixture cleared')
+ a:edit('shadows','CullLampShadows',false,true); tick()
+ check(side.Shadows and v.count==0 and not a:measureLamps(),'opt out restores all lights')
+ a:edit('shadows','CullLampShadows',true,true); tick()
+ check(a:measureLamps() and side.Shadows and not a:measureFrames(),'A/B begins with full lighting and owns sample slot')
+ for _=1,24 do tick(0.25) end
+ check(a.frameMeasurement.baseline and not side.Shadows,'B enables culling')
+ for _=1,48 do tick(0.125) end
+ check(not a.frameMeasurement and a.lampResult:find('4.0 FPS',1,true) and a.lampResult:find('8.0 FPS',1,true),'two independent timing intervals')
+ check(a:measureLamps(),'start another test')
+ camera.CFrame=CFrame.lookAt(Vector3.new(5,0,0),Vector3.new(5,0,-1)); tick()
+ check(not a.frameMeasurement and not side.Shadows,'camera motion aborts and reactivates culling')
+ lighting.LightingStyle=Enum.LightingStyle.Soft; tick(); check(side.Shadows,'Soft never loses its light overrides')
+ lighting.LightingStyle=Enum.LightingStyle.Realistic; tick(); check(not side.Shadows,'return to native rendering')
+ check(not next(a.faults),'no faults after timing and camera changes')
+ a:disable(); check(not front.Shadows and not rear.Shadows and native.Shadows and v.count==0,'Original restores ownership')
+ a:requestLampShadows()
+ for _=1,12 do tick() end
+ check(front.Shadows and not side.Shadows and v.count>0,'re-enable lamps after Original with identical shadow settings')
+ local visited=0; local world=a.scene.world
+ a.scene.world=function(self,part,wet)
+  if part:IsA('BasePart') then visited=visited+1 end
+  return world(self,part,wet)
+ end
+ a:edit('shadows','Artificial',false,true); tick()
+ a:edit('shadows','Artificial',true,true); tick()
+ check(visited==0 and front.Shadows and not side.Shadows,'lamp-only toggle skips caster traversal')
+ a:quit(); conn:Disconnect()
+ for _,host in ipairs(hosts) do host:Destroy() end
+ camera.CFrame=frame; camera.DiagonalFieldOfView=diagonal; lighting.LightingStyle=oldStyle
+end
+print('PASS visible volumes, original shadows, repositioning, occlusion margins, streaming and A/B; '..checks..' total assertions')
